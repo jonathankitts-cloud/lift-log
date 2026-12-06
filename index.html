@@ -801,7 +801,7 @@ function exCard(it){
   var tb=ce('tbody');
   rows.forEach(function(r,idx){
     var tr=ce('tr',r.done?'logged':'');
-    tr.appendChild(el('<td>'+(idx+1)+'</td>'));
+    var tdn=ce('td');tdn.textContent=idx+1;tr.appendChild(tdn);   /* a real cell: el('<td>') loses the <td> and leaves bare text */
 
     var tdw=ce('td'),iw=ce('input');iw.type='number';iw.step='any';iw.inputMode='decimal';
     iw.value=r.w;iw.placeholder=rec.w!=null?String(rec.w):(it.bw?'0':'');
