@@ -159,7 +159,8 @@ nav svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.9;st
 .hist{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .hist:last-child{border:0}
 .hist .sets-txt{color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right}
-dialog{border:0;padding:0;background:transparent;max-width:560px;width:calc(100% - 24px)}
+dialog{border:0;padding:0;background:transparent;max-width:560px;width:calc(100% - 24px);color:var(--ink)}
+dialog .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 dialog::backdrop{background:rgba(0,0,0,.65);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 .sheet{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px}
 label.f{display:block;margin-bottom:10px}
@@ -309,6 +310,44 @@ function saveLocal(){try{localStorage.setItem(LSK,JSON.stringify(S))}catch(e){}}
 
 var STORE_OK=(function(){try{localStorage.setItem('__ll','1');localStorage.removeItem('__ll');return true}
   catch(e){return false}})();
+
+/* ---------------- weekly backup reminder ----------------
+   Kept under its own key so restoring a backup or a cloud sync never resets the clock.
+   The week starts at the first time there is something to back up. */
+var BKK='liftlog.backup',DAYMS=864e5,WEEKMS=7*DAYMS;
+function bkPut(b){try{localStorage.setItem(BKK,JSON.stringify(b))}catch(e){}}
+function bkGet(){
+  var b=null;try{b=JSON.parse(localStorage.getItem(BKK)||'null')}catch(e){}
+  if(!b||typeof b!=='object'||!b.first){b={first:Date.now(),last:0,snooze:0};bkPut(b)}
+  return b}
+function bkLine(){
+  var b=bkGet();if(!b.last)return 'No backup yet on this device.';
+  var d=Math.floor((Date.now()-b.last)/DAYMS);
+  return 'Last backup: '+(d<1?'today':d===1?'yesterday':d+' days ago')+'.'}
+function markBackup(){
+  var b=bkGet();b.last=Date.now();b.snooze=0;bkPut(b);
+  var s=document.getElementById('s-bk');if(s)s.textContent=bkLine()+' You’ll get a reminder each week.'}
+function backupDue(){
+  if(!STORE_OK||S.active||!S.logs||!S.logs.length)return false;   /* never mid-workout, never with nothing to save */
+  var b=bkGet(),now=Date.now();
+  return now-(b.last||b.first)>=WEEKMS&&now>=(b.snooze||0)}
+function backupNudge(){
+  if(!backupDue())return;
+  var dl=document.getElementById('dlg');if(dl&&dl.open)return;
+  var b=bkGet();b.snooze=Date.now()+DAYMS;bkPut(b);   /* at most once a day, however it is dismissed */
+  var d=b.last?Math.floor((Date.now()-b.last)/DAYMS):0;
+  openDlg('<div class="ctitle"><h3>Time to back up</h3></div>'+
+    '<div class="muted" style="margin:6px 0 10px">'+
+    (b.last?'It’s been '+d+' days since your last backup.':'You haven’t backed up your workouts yet.')+
+    ' A backup file is the only way to get your log back if this phone is lost, replaced or reset.</div>'+
+    '<div class="tiny">Keep a copy somewhere off the phone too, such as cloud storage or an email to yourself.</div>'+
+    '<div class="row" style="margin-top:14px">'+
+    '<button class="btn ghost grow" id="bk-later">Remind me tomorrow</button>'+
+    '<button class="btn pri grow" id="bk-now" autofocus>Back up now</button></div>');
+  $('#bk-later').onclick=closeDlg;
+  $('#bk-now').onclick=function(){closeDlg();exportData()}}
+document.addEventListener('visibilitychange',function(){   /* installed apps are often resumed, not relaunched */
+  if(document.visibilityState==='visible')setTimeout(backupNudge,800)});
 var saveT=null;
 function save(){saveLocal()}
 function setSync(m){SYNC=m;var d=$('#sdot');if(d)d.className='syncdot '+m}
@@ -487,7 +526,8 @@ function finishSession(){
     progName:pr?pr.name:'',did:S.active.did,dayName:d.name,entries:entries});
   S.active=null;stopRest();save();
   toast(total+' set'+(total===1?'':'s')+' saved');
-  renderToday()}
+  renderToday();
+  setTimeout(backupNudge,1200)}
 
 function logRow(itId,idx){
   var d=sessionDay(),it=null,i;
@@ -905,8 +945,9 @@ function renderSettings(){
   c3.innerHTML='<div class="ctitle"><h3>Your data</h3></div>'+
     '<div class="muted" style="margin:4px 0 10px"><span class="syncdot local" id="sdot"></span>'+
     'Saved on this device only. Nothing is uploaded.</div>'+
-    '<div class="tiny" style="margin-bottom:10px">Back up every few weeks — clearing your browser data would erase the log.</div>';
+    '<div class="tiny" style="margin-bottom:10px">Clearing your browser data would erase the log, so keep a backup file.</div>';
   c3.appendChild(el('<div class="tiny" style="margin-bottom:10px">Export writes one file holding every program, every logged workout and your settings. Moving to a new phone: export here, then Import on the new one and choose Replace.</div>'));
+  c3.appendChild(el('<div class="tiny" id="s-bk" style="margin-bottom:10px">'+esc(bkLine())+' You’ll get a reminder each week.</div>'));
   var r=ce('div','row wrap');
   var be=ce('button','btn sm');be.textContent='Export backup';
   be.onclick=exportData;
@@ -943,7 +984,7 @@ function exportData(){
   var json=JSON.stringify(S,null,2);
   var fn='liftlog-'+new Date().toISOString().slice(0,10)+'.json';
   if(window.claude&&window.claude.use){          /* inside an artifact: a plain download is blocked */
-    if(DL){DL.save({filename:fn,data:json}).then(function(){toast('Saved '+fn)})
+    if(DL){DL.save({filename:fn,data:json}).then(function(){markBackup();toast('Saved '+fn)})
       .catch(function(){copySheet(json)});return}
     copySheet(json);return}
   try{
@@ -951,7 +992,7 @@ function exportData(){
     a.href=url;a.download=fn;a.rel='noopener';
     document.body.appendChild(a);a.click();a.remove();
     setTimeout(function(){URL.revokeObjectURL(url)},4000);
-    toast('Saved '+fn);return
+    markBackup();toast('Saved '+fn);return
   }catch(e){}
   copySheet(json)}
 
@@ -966,7 +1007,7 @@ function copySheet(json){
   $('#e-copy').onclick=function(){
     var ta=$('#e-json');ta.select();
     if(navigator.clipboard&&navigator.clipboard.writeText){
-      navigator.clipboard.writeText(json).then(function(){toast('Copied')})
+      navigator.clipboard.writeText(json).then(function(){markBackup();toast('Copied')})
         .catch(function(){toast('Select the text and copy it')})}
     else toast('Select the text and copy it')}}
 
@@ -1366,6 +1407,7 @@ try{
   S=migrate(lp||S);
   if(hadLegacy)saveLocal();        /* persist the upgraded shape straight away */
   go('today');
+  setTimeout(backupNudge,1500);
 }catch(bootErr){
   try{
     var hs=document.getElementById('hsub');
