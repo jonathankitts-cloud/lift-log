@@ -52,6 +52,17 @@ main{padding:16px 16px 0;max-width:620px;margin:0 auto}
 .grid{display:grid;grid-template-columns:1fr;gap:0}
 .grid>.card,.grid>.ex{margin-bottom:12px}
 .ssmark{margin:6px 0 7px;font-weight:700;letter-spacing:.08em;grid-column:1/-1}
+.tgls{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px;grid-column:1/-1}
+.tgl{display:inline-flex;align-items:center;gap:9px;padding:7px 13px 7px 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:13.5px;font-weight:620;color:var(--ink2);min-height:40px}
+.tgl .sw{flex:0 0 auto;width:32px;height:19px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);position:relative;transition:background .15s}
+.tgl .sw::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--ink3);transition:left .15s,background .15s}
+.tgl.on{color:var(--ink);border-color:#2a5a3a}
+.tgl.on .sw{background:var(--accent);border-color:var(--accent)}
+.tgl.on .sw::after{left:15px;background:var(--accent-ink)}
+.tgl small{font-weight:500;color:var(--ink3);font-size:11.5px}
+.optmark{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-top:1px dashed var(--line);padding-top:12px;margin:4px 0 10px}
+.optmark b{font-size:12px;letter-spacing:.08em;color:var(--ink2)}
+.opttag{font-size:10.5px;color:var(--ink3);font-weight:650;letter-spacing:.05em;text-transform:uppercase;margin-left:6px}
 .prow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
 .prow:last-child{border:0}
 .prow.on .pname{color:var(--accent)}
@@ -296,7 +307,7 @@ function fromE1(e,r){return e/(1+r/30)}
 var MAPS=null;
 
 /* ---------------- state ---------------- */
-var S={v:3,settings:{unit:'lb',plate:5,sound:true,vibrate:true,autoRest:true,rest:{},inc:{}},
+var S={v:3,settings:{unit:'lb',plate:5,sound:true,vibrate:true,autoRest:true,rest:{},inc:{},role:{}},
   programs:[],activeId:null,cur:{phaseId:null,dayId:null},active:null,logs:[]};
 var DB=null,UID=null,SYNC='local';
 var LSK='liftlog.v2';
@@ -370,10 +381,85 @@ function curPhase(){var pr=prog();if(!pr)return null;return phaseIn(pr,S.cur.pha
 function curDay(){var p=curPhase();if(!p)return null;return day(p.id,S.cur.dayId)||p.days[0]}
 function sessionProg(){return S.active?(progById(S.active.progId)||prog()):null}
 function sessionDay(){var pr=sessionProg();return pr?dayIn(pr,S.active.pid,S.active.did):null}
-function restFor(it){
+/* ---------------- main lifts vs accessories ----------------
+   Main lifts are the multi-joint movers; everything else, and anything in a superset, is an accessory.
+   Any exercise can be switched by hand in its settings sheet. */
+var MAINRX=/squat|deadlift|\brdl\b|lunge|step-?up|hip thrust|good morning|\bclean\b|snatch|thruster|\bpress(?:es)?\b|push-?press|military|push-?ups?\b|\bdips?\b|\brows?\b|pull-?ups?|chin-?ups?|pull-?downs?/i;
+var ACCRX=/curl|extension|pressdown|skull|raise|\bfl(?:y|ys|ies|yes)\b|pullover|face pull|pull-?a-?part|crunch|plank|kegel|vacuum|bird dog|clam|bridge|glute dip|tube walk|band chop|calf|shrug|kickback|hip flexor|upright row|sissy|sit-?up|crossover/i;
+function autoRole(it){return (!it.ss&&MAINRX.test(it.name)&&!ACCRX.test(it.name))?'main':'acc'}
+function roleOf(it){var o=S.settings.role&&S.settings.role[key(it.name)];return (o==='main'||o==='acc')?o:autoRole(it)}
+var ACC_REST_CAP=120;
+function restIn(it,p){
   var k=key(it.name);
   if(S.settings.rest[k]!=null)return S.settings.rest[k];
-  var p=curPhase();return p?p.rest:90}
+  var r=p?p.rest:90;
+  return roleOf(it)==='acc'?Math.min(r,ACC_REST_CAP):r}        /* main lifts keep the full phase rest */
+function phaseOfItem(it){
+  if(S.active){var sd=sessionDay();if(sd&&sd.items.indexOf(it)>=0)return phaseIn(sessionProg(),S.active.pid)}
+  var pr=prog();
+  if(pr)for(var i=0;i<pr.phases.length;i++)for(var j=0;j<pr.phases[i].days.length;j++)
+    if(pr.phases[i].days[j].items.indexOf(it)>=0)return pr.phases[i];
+  return curPhase()}
+function restFor(it){return restIn(it,phaseOfItem(it))}
+/* rough length: about 4 s a rep, the rest after every set, 30 s to set up each exercise */
+function estSec(it,p){
+  var work=it.mode==='sec'?it.repHigh:it.repHigh*4;
+  return 30+it.setsLow*(work+(it.ss?0.5:1)*restIn(it,p))}
+function estimate(d,p,express){
+  var req=0,opt=0;
+  d.items.forEach(function(it){var s=estSec(it,p);if(express&&roleOf(it)==='acc')opt+=s;else req+=s});
+  return {req:Math.max(1,Math.round(req/60)),opt:Math.round(opt/60)}}
+
+/* ---------------- Express and At Home switches ---------------- */
+function hasHome(P){return !!(P&&P.alt&&P.alt.phases&&P.alt.phases.length)}
+function tglBtn(label,on,sub){
+  var b=ce('button','tgl'+(on?' on':''));b.type='button';
+  b.setAttribute('role','switch');b.setAttribute('aria-checked',on?'true':'false');
+  b.innerHTML='<span class="sw"></span><span>'+esc(label)+(sub?' <small>'+esc(sub)+'</small>':'')+'</span>';
+  return b}
+function rerender(){renderToday();if(VIEW==='program')renderProgram()}
+function modeToggles(P){
+  var w=ce('div','tgls');
+  var ex=tglBtn('Express',!!P.express);
+  ex.onclick=function(){P.express=!P.express;save();
+    toast(P.express?'Express: main lifts first, accessories optional':'Full workout');rerender()};
+  w.appendChild(ex);
+  if(hasHome(P)){
+    var busy=!!(S.active&&S.active.progId===P.id);
+    var hm=tglBtn('At Home',!!P.atHome,busy?'locked during workout':'');
+    hm.onclick=function(){
+      if(S.active&&S.active.progId===P.id){toast('Finish or discard this workout before switching versions');return}
+      switchHome(P)};
+    w.appendChild(hm)}
+  return w}
+function posOf(P){
+  var pi=0,di=0;
+  if(prog()===P)P.phases.forEach(function(ph,i){if(ph.id===S.cur.phaseId){pi=i;
+    ph.days.forEach(function(d,j){if(d.id===S.cur.dayId)di=j})}});
+  return [pi,di]}
+function setPos(P,pos){
+  if(prog()!==P||!P.phases.length)return;
+  var ph=P.phases[Math.min(pos[0],P.phases.length-1)],d=ph.days[Math.min(pos[1],ph.days.length-1)];
+  S.cur={phaseId:ph.id,dayId:d.id}}
+function idsFor(P,phases,tag){
+  phases.forEach(function(ph,pi){ph.id=P.id+tag+'p'+(pi+1);
+    ph.days.forEach(function(d,di){d.id=ph.id+'-d'+(di+1);d.items.forEach(function(it){if(!it.id)it.id=uid()})})})}
+/* the version on screen is always P.phases; the other one waits in P.alt.phases */
+function switchHome(P){
+  if(!hasHome(P))return;
+  var pos=posOf(P),tmp=P.phases;P.phases=P.alt.phases;P.alt.phases=tmp;P.atHome=!P.atHome;
+  setPos(P,pos);save();rerender();toast(P.atHome?'At Home version':'Gym version')}
+function attachHome(P,phases){
+  idsFor(P,phases,'-h-');
+  if(P.atHome){var pos=posOf(P);P.phases=phases;setPos(P,pos)}
+  else P.alt={phases:phases};
+  P.homeAt=Date.now();
+  save();rerender();toast('At Home version added. Use the At Home switch to change.')}
+function removeHome(P){
+  if(!hasHome(P))return;
+  if(P.atHome){var pos=posOf(P);P.phases=P.alt.phases;P.atHome=false;setPos(P,pos)}
+  delete P.alt;P.homeAt=null;save();rerender();toast('At Home version removed')}
+function shape(phases){return phases.map(function(p){return p.days.length}).join('/')}
 
 /* ---------------- history + recommendation ---------------- */
 function historyFor(k){
@@ -523,7 +609,8 @@ function finishSession(){
     confirmDlg('Nothing logged','No completed sets in this session. Discard it?','Discard',function(){
       S.active=null;save();renderToday()});return}
   S.logs.push({id:uid(),ts:Date.now(),pid:S.active.pid,phaseName:p?p.name:'',
-    progName:pr?pr.name:'',did:S.active.did,dayName:d.name,entries:entries});
+    progName:pr?pr.name:'',did:S.active.did,dayName:d.name,entries:entries,
+    express:!!(pr&&pr.express),home:!!(pr&&pr.atHome)});
   S.active=null;stopRest();save();
   toast(total+' set'+(total===1?'':'s')+' saved');
   renderToday();
@@ -565,20 +652,30 @@ function renderToday(){
   if(S.active){
     var sp=sessionProg(),d=sessionDay(),p=phaseIn(sp,S.active.pid);
     if(!d||!p){S.active=null;save();renderToday();return}
-    $('#hsub').textContent=p.name+' · '+d.name+' · in progress';
+    $('#hsub').textContent=p.name+' · '+d.name+(sp.express?' · Express':'')+(sp.atHome?' · At Home':'')+' · in progress';
+    var xp=!!sp.express,req=[],opt=[];
+    d.items.forEach(function(it){(xp&&roleOf(it)==='acc'?opt:req).push(it)});
     var done=0,tot=0;
-    for(var i=0;i<d.items.length;i++){var rows=S.active.log[d.items[i].id]||[];
-      tot+=rows.length;done+=rows.filter(function(x){return x.done}).length}
+    req.forEach(function(it){var rows=S.active.log[it.id]||[];
+      tot+=rows.length;done+=rows.filter(function(x){return x.done}).length});
+    v.appendChild(modeToggles(sp));
     v.appendChild(el('<div class="statgrid">'+
       '<div class="stat"><b>'+done+'/'+tot+'</b><span>Sets</span></div>'+
       '<div class="stat"><b>'+Math.max(1,Math.round((Date.now()-S.active.started)/60000))+'</b><span>Minutes</span></div>'+
-      '<div class="stat"><b>'+d.items.length+'</b><span>Exercises</span></div></div>'));
+      '<div class="stat"><b>'+req.length+(opt.length?'<em style="font-style:normal;font-size:13px;color:var(--ink3)"> +'+opt.length+'</em>':'')+
+      '</b><span>'+(opt.length?'Main + optional':'Exercises')+'</span></div></div>'));
     var lastSS=null,eg=ce('div','grid');
-    for(i=0;i<d.items.length;i++){
-      var it=d.items[i];
+    req.forEach(function(it){
       if(it.ss&&it.ss!==lastSS)eg.appendChild(el('<div class="ssmark tiny">SUPERSET</div>'));
-      lastSS=it.ss;
-      eg.appendChild(exCard(it));}
+      lastSS=it.ss;eg.appendChild(exCard(it))});
+    if(opt.length){
+      var om=0;opt.forEach(function(it){om+=estSec(it,p)});
+      eg.appendChild(el('<div class="optmark"><b>OPTIONAL</b><span class="tiny">Accessories · about '+
+        Math.max(1,Math.round(om/60))+' min if you have time</span></div>'));
+      lastSS=null;
+      opt.forEach(function(it){
+        if(it.ss&&it.ss!==lastSS)eg.appendChild(el('<div class="ssmark tiny">SUPERSET</div>'));
+        lastSS=it.ss;eg.appendChild(exCard(it))})}
     v.appendChild(eg);
     var fin=ce('button','btn pri wide');fin.textContent='Finish workout';
     fin.style.marginBottom='10px';fin.onclick=finishSession;v.appendChild(fin);
@@ -590,7 +687,7 @@ function renderToday(){
 
   /* idle: pick a day */
   var pr=prog(),p=curPhase();
-  $('#hsub').textContent=pr.name+' · '+p.name+(p.weeks?' · '+p.weeks:'');
+  $('#hsub').textContent=pr.name+(pr.atHome?' · At Home':'')+' · '+p.name+(p.weeks?' · '+p.weeks:'');
   var ph=ce('div','chips');
   pr.phases.forEach(function(x){
     var c=ce('button','chip'+(x.id===p.id?' on':''));c.textContent=x.name;
@@ -600,18 +697,24 @@ function renderToday(){
   var sub=[];if(p.note)sub.push(esc(p.note));if(p.freq)sub.push(esc(p.freq));
   sub.push('rest '+(p.rest>=60?(p.rest/60)+' min':p.rest+' sec'));
   v.appendChild(el('<div class="tiny" style="margin:-2px 0 12px">'+sub.join(' · ')+'</div>'));
+  v.appendChild(modeToggles(pr));
 
   var dgrid=ce('div','grid');
   p.days.forEach(function(d){
     var lastLog=null;
     for(var i=S.logs.length-1;i>=0;i--)if(S.logs[i].did===d.id){lastLog=S.logs[i];break}
     var c=ce('div','card');
+    var est=estimate(d,p,pr.express);
+    var mains=pr.express?d.items.filter(function(x){return roleOf(x)==='main'}):d.items;
     c.appendChild(el('<div class="ctitle"><h3>'+esc(d.name)+'</h3>'+
-      '<span class="tiny">'+d.items.length+' exercises</span></div>'));
+      '<span class="tiny">'+(pr.express?mains.length+' main · ':'')+d.items.length+' exercises</span></div>'));
     c.appendChild(el('<div class="muted" style="margin-bottom:10px">'+
-      (lastLog?('Last done '+dstr(lastLog.ts)):'Not logged yet')+'</div>'));
-    var names=d.items.slice(0,4).map(function(x){return x.name}).join(' · ')+
-      (d.items.length>4?' · +'+(d.items.length-4)+' more':'');
+      (lastLog?('Last done '+dstr(lastLog.ts)):'Not logged yet')+
+      ' · <span class="est">'+(pr.express?'Express ≈'+est.req+' min'+(est.opt?' + '+est.opt+' optional':''):'≈'+est.req+' min')+
+      '</span></div>'));
+    var names=mains.slice(0,4).map(function(x){return x.name}).join(' · ')+
+      (mains.length>4?' · +'+(mains.length-4)+' more':'')+
+      (pr.express&&mains.length<d.items.length?' · '+(d.items.length-mains.length)+' optional':'');
     c.appendChild(el('<div class="tiny" style="margin-bottom:12px">'+esc(names)+'</div>'));
     var b=ce('button','btn pri wide');b.textContent='Start '+d.name;
     b.onclick=function(){startSession(p.id,d.id)};
@@ -712,7 +815,11 @@ function exSheet(it){
     '<div class="g2"><label class="f"><span>Rest (sec)</span>'+
     '<input type="number" id="x-rest" value="'+restFor(it)+'"></label>'+
     '<label class="f"><span>Weight step ('+esc(u)+')</span>'+
-    '<input type="number" step="any" id="x-inc" value="'+incFor(it)+'"></label></div>';
+    '<input type="number" step="any" id="x-inc" value="'+incFor(it)+'"></label></div>'+
+    '<label class="f"><span>Lift type</span><select id="x-role">'+
+    '<option value="">Automatic ('+(autoRole(it)==='main'?'main lift':'accessory')+')</option>'+
+    '<option value="main">Main lift</option><option value="acc">Accessory</option></select></label>'+
+    '<div class="tiny">Main lifts keep the full phase rest. Accessories rest at most 2 min and become optional in Express.</div>';
   h+='<div class="sep"></div><div class="tiny" style="margin-bottom:6px;font-weight:700;letter-spacing:.06em">HISTORY</div>';
   if(!H.length)h+='<div class="muted">Nothing logged yet.</div>';
   else{h+='<div>';
@@ -727,6 +834,11 @@ function exSheet(it){
     if(n>0){S.settings.rest[key(it.name)]=n;save();renderToday()}};
   $('#x-inc').onchange=function(){var n=parseFloat(this.value);
     if(n>0){S.settings.inc[key(it.name)]=n;save();renderToday()}};
+  var rs=$('#x-role');rs.value=(S.settings.role&&S.settings.role[key(it.name)])||'';
+  rs.onchange=function(){
+    if(!S.settings.role)S.settings.role={};
+    if(this.value)S.settings.role[key(it.name)]=this.value;else delete S.settings.role[key(it.name)];
+    save();$('#x-rest').value=restFor(it);rerender()};
 }
 
 function incFor(it){
@@ -760,7 +872,7 @@ function renderProgram(){
       row.appendChild(el('<div class="grow"><div class="pname">'+esc(P.name)+
         (on?' <span class="pill up">Current</span>':'')+'</div>'+
         '<div class="tiny">'+P.phases.length+' phase'+(P.phases.length===1?'':'s')+
-        ' · '+dy+' days · '+ex+' exercises</div></div>'));
+        ' · '+dy+' days · '+ex+' exercises'+(hasHome(P)?' · At Home version'+(P.atHome?' (on)':''):'')+'</div></div>'));
       var pick=ce('button','btn sm');pick.textContent=on?'In use':'Use';
       pick.disabled=!!on;
       pick.onclick=function(){useProgram(P.id)};
@@ -772,6 +884,17 @@ function renderProgram(){
 
   /* the current program, phase by phase */
   if(pr){
+    var mc=ce('div','card');
+    mc.appendChild(el('<div class="ctitle"><h3>'+esc(pr.name)+'</h3><span class="tiny">'+(pr.atHome?'At Home':'Gym')+'</span></div>'));
+    mc.appendChild(el('<div class="tiny" style="margin:4px 0 10px">Express keeps the main lifts and lists accessories as optional. Accessories rest at most 2 min; main lifts keep the full rest.</div>'));
+    mc.appendChild(modeToggles(pr));
+    if(!hasHome(pr)){
+      mc.appendChild(el('<div class="muted" style="margin:2px 0 10px">Have the At Home version of this program? Add its PDF to switch between gym and home with one tap.</div>'));
+      var ah=ce('button','btn wide');ah.textContent='Add At Home version';
+      ah.onclick=function(){pickPdf({homeFor:pr.id})};mc.appendChild(ah)}
+    else mc.appendChild(el('<div class="tiny">At Home version added'+(pr.homeAt?' '+dstr(pr.homeAt):'')+
+      '. Replace or remove it from the ··· menu.</div>'));
+    v.appendChild(mc);
     var p=curPhase();
     var chips=ce('div','chips');
     pr.phases.forEach(function(x){
@@ -794,6 +917,7 @@ function renderProgram(){
         var rp=it.repLow===it.repHigh?it.repLow:it.repLow+'\u2013'+it.repHigh;
         var r=ce('div','hist');
         var nm=ce('span','grow');nm.textContent=it.name;
+        if(pr.express&&roleOf(it)==='acc')nm.appendChild(el('<span class="opttag">optional</span>'));
         nm.style.cursor='pointer';nm.onclick=function(){exSheet(it)};
         r.appendChild(nm);
         if(vidOk(it.url))r.appendChild(vidLink(it.url,'sm'));
@@ -869,9 +993,17 @@ function programSheet(P){
     '<input id="p-name" value="'+esc(P.name)+'"></label>'+
     '<div class="tiny" style="margin-bottom:12px">'+ex+' exercises · '+vids+' with a video link'+
     (P.importedAt?' · added '+dstr(P.importedAt):'')+'</div>'+
+    (hasHome(P)?'<div class="row" style="margin-bottom:10px"><button class="btn grow" id="p-hrep">Replace At Home version</button>'+
+      '<button class="btn ghost grow danger" id="p-hdel">Remove At Home</button></div>':
+      '<button class="btn wide" id="p-hadd" style="margin-bottom:10px">Add At Home version</button>')+
     '<button class="btn wide danger" id="p-del">Remove this program</button>'+
     '<div class="tiny" style="margin-top:8px">Your logged workouts stay. Weight recommendations follow the exercise name, so they carry over to any program with the same lift.</div>');
   $('#p-close').onclick=closeDlg;
+  function homeBusy(){if(S.active&&S.active.progId===P.id){toast('Finish or discard this workout first');return true}return false}
+  if($('#p-hadd'))$('#p-hadd').onclick=function(){closeDlg();pickPdf({homeFor:P.id})};
+  if($('#p-hrep'))$('#p-hrep').onclick=function(){if(homeBusy())return;closeDlg();pickPdf({homeFor:P.id})};
+  if($('#p-hdel'))$('#p-hdel').onclick=function(){if(homeBusy())return;closeDlg();
+    confirmDlg('Remove At Home version','The gym version stays, and every workout you logged is kept.','Remove',function(){removeHome(P)})};
   $('#p-name').onchange=function(){
     var n=this.value.trim().slice(0,60);
     if(n){P.name=n;save();renderProgram()}};
@@ -906,7 +1038,7 @@ function renderHistory(){
     c.appendChild(el('<div class="ctitle"><h3>'+esc(L.dayName)+'</h3>'+
       '<span class="tiny">'+dstr(L.ts)+'</span></div>'));
     c.appendChild(el('<div class="tiny" style="margin-bottom:8px">'+
-      esc([L.progName,L.phaseName].filter(Boolean).join(' · '))+'</div>'));
+      esc([L.progName,L.phaseName,L.home?'At Home':'',L.express?'Express':''].filter(Boolean).join(' · '))+'</div>'));
     L.entries.forEach(function(e){
       var txt=e.sets.map(function(s){return (s.w?s.w+'×':'')+s.r}).join('  ');
       c.appendChild(el('<div class="hist"><span>'+esc(e.name)+'</span>'+
@@ -1082,6 +1214,7 @@ function restoreDlg(p,fname){
         ph.days.forEach(function(d,di){
           d.id=ph.id+'-d'+(di+1);
           d.items.forEach(function(it){if(!it.id)it.id=uid()})})});
+      if(hasHome(P))idsFor(P,P.alt.phases,'-a-');
       S.programs.push(P);names[P.name]=true;addedP++});
     if(!S.activeId&&S.programs.length){
       S.activeId=S.programs[0].id;
@@ -1359,9 +1492,9 @@ function ensurePdf(){
   PDFLIB=(window.pdfjsLib&&window.pdfjsLib.getDocument)?window.pdfjsLib:null;
   return PDFLIB}
 
-function pickPdf(){
+function pickPdf(opts){
   var inp=ce('input');inp.type='file';inp.accept='application/pdf,.pdf';
-  inp.onchange=function(){var f=inp.files&&inp.files[0];if(f)readPdf(f)};
+  inp.onchange=function(){var f=inp.files&&inp.files[0];if(f)readPdf(f,(opts&&opts.homeFor)?opts:null)};
   inp.click()}
 
 function busyDlg(msg){
@@ -1374,7 +1507,7 @@ function failDlg(msg){
     '<button class="btn wide" id="f-ok">Close</button>');
   $('#f-msg').textContent=msg;$('#f-ok').onclick=closeDlg}
 
-function readPdf(file){
+function readPdf(file,opts){
   if(file.size>40*1024*1024){failDlg('That file is larger than 40 MB.');return}
   busyDlg('Starting the PDF reader…');
   var lib;try{lib=ensurePdf()}catch(e){lib=null}
@@ -1416,11 +1549,38 @@ function readPdf(file){
         total+=d.items.length;
         d.items.forEach(function(it){if(vidOk(it.url))vids++})})});
       if(!total){failDlg('No exercises with sets and reps were found in that PDF. If it is a MAPS blueprint, try the paste box instead.');return}
-      reviewImport(res,file.name,total,vids)})
+      reviewImport(res,file.name,total,vids,opts)})
     .catch(function(e){failDlg('Could not read that PDF'+(e&&e.message?' — '+e.message:'')+'.')})};
   fr.readAsArrayBuffer(file)}
 
-function reviewImport(res,fname,total,vids){
+function reviewHome(res,P,total,vids){
+  var gym=P.atHome?P.alt.phases:P.phases,same=shape(gym)===shape(res.phases)&&gym.length===res.phases.length;
+  var h='<div class="ctitle"><h3>Check the At Home version</h3></div>'+
+    '<div class="muted" style="margin:4px 0 12px">Found '+total+' exercises across '+res.phases.length+' phase'+
+    (res.phases.length===1?'':'s')+(vids?', '+vids+' with a video link':'')+'. It is added to <b>'+esc(P.name)+
+    '</b>; the gym version is kept.</div>';
+  if(same)h+='<div class="tiny" style="margin-bottom:10px">Matches the gym version workout for workout.</div>';
+  else h+='<div class="card" style="border-color:#4a3c18;background:#1f1a0e;margin-bottom:10px"><div class="muted">'+
+    'This PDF is laid out differently: '+res.phases.length+' phases ('+shape(res.phases)+' workouts) against the gym version\u2019s '+
+    gym.length+' ('+shape(gym)+'). Switching matches workouts by position; any without a match opens the closest one.</div></div>';
+  h+='<div class="sep"></div>';
+  res.phases.forEach(function(ph){
+    var ic=0;ph.days.forEach(function(d){ic+=d.items.length});
+    h+='<div class="hist"><span><b>'+esc(ph.name)+'</b><br><span class="tiny">'+
+       ph.days.map(function(d){return esc(d.name)+' ('+d.items.length+')'}).join(' · ')+
+       ' · rest '+ph.rest+'s</span></span><span class="sets-txt">'+ic+'</span></div>'});
+  if(res.skipped.length)
+    h+='<div class="tiny" style="margin-top:10px">'+res.skipped.length+
+       ' line'+(res.skipped.length===1?'':'s')+' could not be read and were left out.</div>';
+  h+='<div class="row" style="margin-top:14px">'+
+     '<button class="btn ghost grow" id="i-no">Cancel</button>'+
+     '<button class="btn pri grow" id="i-yes">Add At Home version</button></div>';
+  openDlg(h);
+  $('#i-no').onclick=closeDlg;
+  $('#i-yes').onclick=function(){closeDlg();attachHome(P,res.phases)}}
+
+function reviewImport(res,fname,total,vids,opts){
+  if(opts&&opts.homeFor){var HP=progById(opts.homeFor);if(HP){reviewHome(res,HP,total,vids);return}}
   var nm=fname.replace(/\.pdf$/i,'').replace(/[_]+/g,' ').replace(/\s*\(\d+\)\s*$/,'')
     .replace(/\b(blueprints?)\b/gi,'').replace(/\s+/g,' ').trim().slice(0,40)||'My Program';
   var h='<div class="ctitle"><h3>Check the import</h3></div>'+
@@ -1473,6 +1633,7 @@ function migrate(p){
   if(!p.settings)p.settings={};
   if(!p.settings.rest)p.settings.rest={};
   if(!p.settings.inc)p.settings.inc={};
+  if(!p.settings.role)p.settings.role={};
   if(p.settings.unit==null)p.settings.unit='lb';
   if(p.settings.plate==null)p.settings.plate=5;
   if(p.settings.sound==null)p.settings.sound=true;
