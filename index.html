@@ -651,6 +651,7 @@ function startSession(pid,did){
 
 function finishSession(){
   if(!S.active)return;
+  var fpid=S.active.pid,fdid=S.active.did;
   var pr=sessionProg(),d=sessionDay(),p=phaseIn(pr,S.active.pid);
   if(!d){S.active=null;save();renderToday();return}
   var entries=[],total=0;
@@ -677,7 +678,9 @@ function finishSession(){
   S.active=null;stopRest();save();
   toast(total+' set'+(total===1?'':'s')+' saved');
   renderToday();
-  setTimeout(backupNudge,1200)}
+  if(pr&&progSwaps(pr).length&&isFinalDay(pr,fpid,fdid))
+    setTimeout(function(){finishProgramDlg(pr,'That was the last day of '+finalPhase(pr).name+'.',function(){setTimeout(backupNudge,600)})},700);
+  else setTimeout(backupNudge,1200)}
 
 function logRow(itId,idx){
   var d=sessionDay(),it=null,i;
@@ -686,7 +689,7 @@ function logRow(itId,idx){
   if(!it)return;
   var rows=S.active.log[itId],r=rows[idx];
   if(!(Number(r.r)>0)){toast('Enter reps first');return}
-  r.done=true;var dn=asDone(it);r.n=dn.name;if(dn!==it)r.o=it.name;else delete r.o;   /* what you actually did */
+  r.done=true;stampRow(it,r);   /* what you actually did */
   /* carry weight down to later blank rows */
   for(i=idx+1;i<rows.length;i++)if(rows[i].w===''&&!rows[i].done)rows[i].w=r.w;
   save();
@@ -803,7 +806,7 @@ function exCard(slot){
 
   var head=ce('div','exhead');
   var hl=el('<div class="grow"><div class="exname">'+esc(it.name)+'</div>'+
-    (sw?'<div class="swapnote">Instead of '+esc(slot.name)+'</div>':'')+
+    (sw?'<div class="swapnote">Instead of '+esc(slot.name)+'</div>':slot.orig?'<div class="swapnote">Instead of '+esc(slot.orig.name)+' until the program ends</div>':'')+
     '<div class="exmeta">'+setTxt+' × '+repTxt+unitTxt(it)+
     ' · rest '+restFor(slot)+'s</div></div>');
   hl.style.cursor='pointer';
@@ -887,7 +890,39 @@ function placesOf(it){   /* every spot this exercise fills in the program's curr
   return out}
 function stampDone(it){   /* sets already logged keep the name they were logged under */
   var nm=asDone(it).name;
-  (S.active.log[it.id]||[]).forEach(function(r){if(r.done&&!r.n){r.n=nm;if(nm!==it.name)r.o=it.name}})}
+  (S.active.log[it.id]||[]).forEach(function(r){if(r.done&&!r.n)stampRow(it,r)})}
+function stampRow(it,r){var dn=asDone(it),on=origName(it);r.n=dn.name;if(key(dn.name)!==key(on))r.o=on;else delete r.o}
+function origName(it){return it.orig?it.orig.name:it.name}
+function restoreItem(x){var o=x.orig;x.name=o.name;x.url=o.url||null;if(o.note)x.note=o.note;else delete x.note;x.bw=!!o.bw;delete x.orig}
+function allItems(P){   /* both the gym and At Home versions */
+  var out=[];[P.phases,P.alt&&P.alt.phases].forEach(function(ps){(ps||[]).forEach(function(ph){ph.days.forEach(function(d){
+    d.items.forEach(function(x){out.push(x)})})})});return out}
+function progSwaps(P){   /* [{name, was, n}] grouped */
+  var g={},out=[];if(!P)return out;
+  allItems(P).forEach(function(x){if(!x.orig)return;var k=key(x.name)+'|'+key(x.orig.name);
+    if(!g[k]){g[k]={name:x.name,was:x.orig.name,n:0};out.push(g[k])}g[k].n++});
+  return out}
+function finalPhase(P){var ph=P.phases.filter(function(x){return x.id!=='trig'&&!/trigger/i.test(x.name)&&x.days.length});return ph[ph.length-1]||null}
+function isFinalDay(P,pid,did){var f=finalPhase(P);return !!f&&f.id===pid&&f.days[f.days.length-1].id===did}
+function finishProgram(P){
+  if(S.active&&sessionProg()===P){var d=sessionDay();if(d)d.items.forEach(stampDone)}
+  var n=0;allItems(P).forEach(function(x){if(x.orig){restoreItem(x);n++}});
+  save();rerender();toast('Program finished. '+(n===1?'Your swap is':'Swaps are')+' back to the original exercises.')}
+function finishProgramDlg(P,afterTxt,then){
+  var sw=progSwaps(P);
+  openDlg('<div class="ctitle"><h3>Finished '+esc(P.name)+'?</h3></div>'+
+    '<div class="muted" style="margin:6px 0 10px">'+(afterTxt?esc(afterTxt)+' ':'')+'If you’ve finished the whole program, your swaps go back to the original exercises:</div>'+
+    sw.map(function(s){return '<div class="hist"><span>'+esc(s.name)+'</span><span class="sets-txt">back to '+esc(s.was)+'</span></div>'}).join('')+
+    '<div class="tiny" style="margin:10px 0 14px">Your history stays exactly as logged.</div>'+
+    '<div class="row"><button class="btn ghost grow" id="fp-no" type="button">Not yet</button>'+
+    '<button class="btn pri grow" id="fp-yes" type="button">Yes, finished</button></div>');
+  $('#fp-no').onclick=function(){closeDlg();if(then)then()};
+  $('#fp-yes').onclick=function(){closeDlg();finishProgram(P);if(then)then()}}
+function unswapProgram(slot){   /* switch a "until you finish" swap back early, everywhere it was made */
+  var P=sessionProg(),k=key(slot.name),ko=key(slot.orig.name),was=slot.orig.name;
+  stampDone(slot);
+  allItems(P).forEach(function(x){if(x.orig&&key(x.name)===k&&key(x.orig.name)===ko)restoreItem(x)});
+  save();renderToday();toast('Back to '+was)}
 function doSwap(slot,name,scope){
   name=String(name||'').replace(/\s+/g,' ').trim();
   if(name===name.toLowerCase())name=name.replace(/(^|[\s(\/-])([a-z])/g,function(m,a,c){return a+c.toUpperCase()});   /* goblet squat -> Goblet Squat */
@@ -899,12 +934,15 @@ function doSwap(slot,name,scope){
     save();renderToday();toast(key(name)===key(slot.name)?'Back to '+slot.name:'Swapped for today');return true}
   var old=slot.name,oldRole=roleOf(slot),list=scope==='all'?placesOf(slot):[slot];
   if(S.settings.rest[key(old)]!=null&&S.settings.rest[key(name)]==null)S.settings.rest[key(name)]=S.settings.rest[key(old)];
-  list.forEach(function(x){x.name=name;x.url=null;x.note=undefined;x.bw=isBW(name)});
+  list.forEach(function(x){
+    if(x.orig&&key(x.orig.name)===key(name)){restoreItem(x);return}   /* swapping back to the original */
+    if(!x.orig)x.orig={name:x.name,url:x.url||null,note:x.note||'',bw:!!x.bw};   /* kept until the program is finished */
+    x.name=name;x.url=null;delete x.note;x.bw=isBW(name)});
   S.settings.role=S.settings.role||{};
   if(!S.settings.role[key(name)]&&autoRole({name:name})!==oldRole)S.settings.role[key(name)]=oldRole;   /* keep its main/accessory spot */
   delete S.active.swap[slot.id];
   save();renderToday();
-  toast(name+' replaces '+old+(list.length>1?' in all '+list.length+' places':' from now on'));return true}
+  toast(slot.orig?name+' replaces '+slot.orig.name+(list.length>1?' in all '+list.length+' places':'')+' until you finish the program':'Back to '+name);return true}
 function doSkip(slot,reason){
   stampDone(slot);
   S.active.skip=S.active.skip||{};S.active.skip[slot.id]={reason:reason||''};
@@ -921,13 +959,14 @@ function skipCard(slot,it,sk,rows){
 function swapDlg(slot){
   var it=asDone(slot),sw=it!==slot,n=placesOf(slot).length,P=sessionProg();
   var h='<div class="ctitle"><h3>'+esc(it.name)+'</h3></div>'+
-    (sw?'<div class="tiny" style="margin:4px 0 2px">Swapped today for '+esc(slot.name)+'. <button class="linkbtn" id="sw-back" type="button">Switch back</button></div>':'')+
+    (sw?'<div class="tiny" style="margin:4px 0 2px">Swapped today for '+esc(slot.name)+'. <button class="linkbtn" id="sw-back" type="button">Switch back</button></div>':
+     slot.orig?'<div class="tiny" style="margin:4px 0 2px">Swapped for '+esc(slot.orig.name)+' until you finish the program. <button class="linkbtn" id="sw-unprog" type="button">Switch back now</button></div>':'')+
     '<div class="tlabel" style="margin:14px 0 8px">Swap for another exercise</div>'+
     '<label class="f"><span>Exercise you’re doing instead</span><input id="sw-name" type="text" autocomplete="off" autocapitalize="words" placeholder="e.g. Dumbbell Bench Press"></label>'+
     '<div class="radios" id="sw-scope">'+
       '<label><input type="radio" name="sw-scope" value="today" checked><span><b>Just today</b><em>Next time, '+esc(slot.name)+' is back</em></span></label>'+
-      '<label><input type="radio" name="sw-scope" value="day"><span><b>From now on</b><em>Replaces it on this day of the program</em></span></label>'+
-      (n>1?'<label><input type="radio" name="sw-scope" value="all"><span><b>From now on, everywhere</b><em>All '+n+' places it appears in '+esc(P?P.name:'this program')+'</em></span></label>':'')+
+      '<label><input type="radio" name="sw-scope" value="day"><span><b>Until I finish the program</b><em>Replaces it on this day of '+esc(P?P.name:'the program')+'</em></span></label>'+
+      (n>1?'<label><input type="radio" name="sw-scope" value="all"><span><b>Until I finish, everywhere</b><em>All '+n+' places it appears in '+esc(P?P.name:'this program')+'</em></span></label>':'')+
     '</div>'+
     '<button class="btn pri wide" id="sw-go" type="button" style="margin-top:12px">Swap</button>'+
     '<div class="tlabel" style="margin:20px 0 8px">Skip it today</div>'+
@@ -947,7 +986,8 @@ function swapDlg(slot){
   $('#sw-name').onkeydown=function(e){if(e.key==='Enter')$('#sw-go').click()};
   $('#sw-skip').onclick=function(){closeDlg();doSkip(slot,why)};
   $('#sw-cancel').onclick=closeDlg;
-  if(sw)$('#sw-back').onclick=function(){closeDlg();doSwap(slot,slot.name,'today')}}
+  if(sw)$('#sw-back').onclick=function(){closeDlg();doSwap(slot,slot.name,'today')};
+  else if(slot.orig)$('#sw-unprog').onclick=function(){closeDlg();unswapProgram(slot)}}
 
 /* ---------------- exercise sheet (history + settings) ---------------- */
 function exSheet(it){
@@ -1043,6 +1083,16 @@ function renderProgram(){
     else mc.appendChild(el('<div class="tiny">At Home version added'+(pr.homeAt?' '+dstr(pr.homeAt):'')+
       '. Replace or remove it from the ··· menu.</div>'));
     v.appendChild(mc);
+    var psw=progSwaps(pr);
+    if(psw.length){
+      var sc=ce('div','card');sc.id='p-swaps';
+      sc.appendChild(el('<div class="ctitle"><h3>Swapped until you finish</h3><span class="tiny">'+psw.length+'</span></div>'));
+      psw.forEach(function(s){sc.appendChild(el('<div class="hist"><span>'+esc(s.name)+'<em class="swapnote">for '+esc(s.was)+'</em></span>'+
+        '<span class="sets-txt">'+s.n+' place'+(s.n===1?'':'s')+'</span></div>'))});
+      sc.appendChild(el('<div class="tiny" style="margin:10px 0">These go back to the original exercises when you finish the program. You’ll be asked after the last day of '+esc((finalPhase(pr)||{}).name||'the last phase')+'.</div>'));
+      var fb=ce('button','btn wide');fb.id='p-finish';fb.textContent='Finish program';
+      fb.onclick=function(){finishProgramDlg(pr,'')};sc.appendChild(fb);
+      v.appendChild(sc)}
     var p=curPhase();
     var chips=ce('div','chips');
     pr.phases.forEach(function(x){
@@ -1065,6 +1115,7 @@ function renderProgram(){
         var rp=it.repLow===it.repHigh?it.repLow:it.repLow+'\u2013'+it.repHigh;
         var r=ce('div','hist');
         var nm=ce('span','grow');nm.textContent=it.name;
+        if(it.orig)nm.appendChild(el('<em class="swapnote">for '+esc(it.orig.name)+'</em>'));
         if(pr.express&&roleOf(it)==='acc')nm.appendChild(el('<span class="opttag">optional</span>'));
         nm.style.cursor='pointer';nm.onclick=function(){exSheet(it)};
         r.appendChild(nm);
