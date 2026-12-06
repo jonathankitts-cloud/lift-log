@@ -621,6 +621,10 @@ function renderToday(){
 
 function el(h){var t=ce('div');t.innerHTML=h;return t.firstChild}
 
+function unitTxt(it){                 /* " reps each leg", " sec each side", " total steps" */
+  var n=it.note||'';
+  if(/^(total\s+)?steps?\b/i.test(n))return ' '+esc(n);
+  return (it.mode==='sec'?' sec':' reps')+(n?' '+esc(n):'')}
 function exCard(it){
   var rows=S.active.log[it.id]||[],rec=recommend(it),u=S.settings.unit;
   var allDone=rows.length&&rows.every(function(x){return x.done});
@@ -631,7 +635,7 @@ function exCard(it){
 
   var head=ce('div','exhead');
   var hl=el('<div class="grow"><div class="exname">'+esc(it.name)+'</div>'+
-    '<div class="exmeta">'+setTxt+' × '+repTxt+(it.mode==='sec'?' sec':' reps')+(it.note?' '+esc(it.note):'')+
+    '<div class="exmeta">'+setTxt+' × '+repTxt+unitTxt(it)+
     ' · rest '+restFor(it)+'s</div></div>');
   hl.style.cursor='pointer';
   hl.onclick=function(){exSheet(it)};
@@ -704,7 +708,7 @@ function exSheet(it){
     '<div class="muted" style="margin-bottom:12px">'+
     (it.setsLow===it.setsHigh?it.setsLow:it.setsLow+'–'+it.setsHigh)+' × '+
     (it.repLow===it.repHigh?it.repLow:it.repLow+'–'+it.repHigh)+
-    (it.mode==='sec'?' sec':' reps')+(it.note?' '+esc(it.note):'')+'</div>'+
+    unitTxt(it)+'</div>'+
     '<div class="g2"><label class="f"><span>Rest (sec)</span>'+
     '<input type="number" id="x-rest" value="'+restFor(it)+'"></label>'+
     '<label class="f"><span>Weight step ('+esc(u)+')</span>'+
@@ -1127,7 +1131,7 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden){tic
 function makeMapsParser(){
 'use strict';
 var SPEC=/(\d+)\s*(?:-|–|—|to)?\s*(\d+)?\s*(?:sets?)?\s*(?:x|×|\*)\s*(\d+)\s*(?:(?:-|–|—|to)\s*(\d+))?\s*(sec(?:ond)?s?|reps?)?\s*(?:hold)?/i;
-var BARE=/^\d+\s*(?:-|–|—|to)?\s*\d*\s*(?:sets?)?\s*(?:x|×|\*)\s*\d+\s*(?:(?:-|–|—|to)\s*\d+)?\s*(?:sec(?:ond)?s?|reps?)?\s*(?:hold)?$/i;
+var BARE=/^\d+\s*(?:-|–|—|to)?\s*\d*\s*(?:sets?)?\s*(?:x|×|\*)\s*\d+\s*(?:(?:-|–|—|to)\s*\d+)?\s*(?:sec(?:ond)?s?|reps?)?\s*(?:hold)?(?:\s*\(?(?:each|per|total|alternating|steps?)\b[a-z0-9\s()]{0,34})?$/i;
 var NOISE=/^(foundational workout|foundational|full workout|workout|full|exercise sets?\/reps?|exercise|sets?\/reps?)\s*/i;
 var SUPER=/^su.?perset$/i;
 var PHASE=/^(pre[\s-]*phase|phase\s+[ivx\d]+|maintenance(?:\s+phase)?)\s*[:：]\s*(.*)$/i;
@@ -1154,7 +1158,7 @@ function degarble(L){
   var lead=(body.match(/(?:^|\s)[$%&')*+,.\/0-9:;<=][a-z]/g)||[]).length; /* shifted capital before a word */
   if(!(inner>=2||(inner>=1&&lead>=1)))return L;
   return pre+body.split(/(\s+|-|\/)/).map(function(tok){
-    if(!/[a-z]/.test(tok))return tok;                                   /* separators, numbers, ALL CAPS */
+    if(!/[a-z]/.test(tok)||/^.+\d/.test(tok))return tok;              /* separators, ALL CAPS, "2x12" */
     var out='';
     for(var k=0;k<tok.length;k++){
       var c=tok.charCodeAt(k);
@@ -1165,12 +1169,34 @@ function degarble(L){
 
 /* "PHASE I WORKOUT #3" headings (often letter-spaced: "P H A S E I W O R K O U T # 3") */
 var WHDR=/^(?:(pre-?phase)|phase([ivx]+|\d+))?workout#?(\d+)/i;
+var TRIGW=['PELVIC','FLOOR','CORE','GLUTES','GLUTE','UPPER','LOWER','BODY','BACK','CHEST','ARMS','ARM','SHOULDERS',
+  'SHOULDER','LEGS','LEG','HIPS','HIP','ABS','MOBILITY','POSTURE','NECK','CALVES','CALF','HAMSTRINGS','HAMSTRING','QUADS',
+  'QUAD','FULL','TOTAL','STRETCH','BALANCE','CARDIO','PUSH','PULL','SPINE','KNEE','ANKLE','GRIP','POWER','STABILITY',
+  'ACTIVATION','BREATHING','RECOVERY','AND','&'];
+function words(sq){                                   /* "PELVICFLOOR" -> "Pelvic Floor" */
+  var best=[null],i,j,w;best[0]=[];
+  for(i=0;i<sq.length;i++){if(!best[i])continue;
+    for(j=0;j<TRIGW.length;j++){w=TRIGW[j];
+      if(sq.substr(i,w.length)===w&&!best[i+w.length])best[i+w.length]=best[i].concat(w)}}
+  var r=best[sq.length];if(!r||!r.length)return '';
+  return r.map(function(x){return x.charAt(0)+x.slice(1).toLowerCase()}).join(' ')}
+function spaced(t){return /(?:^|\s)\S\s\S\s\S(?:\s|$)/.test(t)}
 function workoutHeader(L){
-  var sq=L.replace(/full\s*workout/ig,'').replace(/\s+/g,'');
+  var clean=L.replace(/full\s*workout/ig,' ').trim(),sq=clean.replace(/\s+/g,'');
   var m=sq.match(WHDR);
-  if(!m||sq.length>m[0].length+2)return null;
-  var ph=m[1]?'Pre Phase':(m[2]?'Phase '+m[2].toUpperCase():'Program');
-  return {phase:ph,n:parseInt(m[3],10)}}
+  if(m&&sq.length<=m[0].length+2){
+    var ph=m[1]?'Pre Phase':(m[2]?'Phase '+m[2].toUpperCase():'Program');
+    return {phase:ph,n:parseInt(m[3],10),day:'Workout '+parseInt(m[3],10)}}
+  var t=sq.match(/^(.*?)TRIGGERSESSIONS?(?:OPTION#?(\d+))?$/i);
+  /* a named session needs an option number or a recognised body-area name ("Sample Trigger Sessions" is neither) */
+  if(t&&t[1].length<=24&&(t[2]||(t[1]&&words(t[1].toUpperCase())))){
+    var nm='';
+    if(!spaced(clean)){var o=clean.match(/^(.*?)\s*trigger\s+sessions?/i);
+      if(o&&o[1])nm=o[1].toLowerCase().replace(/\b[a-z]/g,function(c){return c.toUpperCase()})}
+    if(!nm)nm=words(t[1].toUpperCase());
+    if(!nm)nm=t[2]?'Option '+t[2]:'Trigger Session';
+    return {phase:'Trigger Sessions',n:t[2]?parseInt(t[2],10):0,day:nm}}
+  return null}
 var PTITLE=/^(pre[\s-]*phase|phase\s+[ivx\d]+)$/i;
 
 function repair(lines){
@@ -1220,7 +1246,7 @@ function parse(rawLines){
   var rests=restMap(rawLines.map(function(x){
     return String((x&&typeof x==='object')?(x.t||''):(x||'')).replace(/\s+/g,' ').trim()}));
   var phases=[],cur=null,day=null,ss=null,ssSeen=0,ssLeft=0,warnings=[],skipped=[],trigMode=false,n=0;
-  var pendRest=null,pss=null,pssLeft=0;
+  var pendRest=null,pss=null,pssLeft=0,trigSeen=false;
 
   function newPhase(name,tail){
     var weeks=(tail.match(/weeks?\s*[\d–—-]+[\d]*/i)||[''])[0];
@@ -1240,12 +1266,12 @@ function parse(rawLines){
       for(var q=0;q<phases.length;q++)if(phases[q].name.toLowerCase()===want)found=phases[q];
       if(found){cur=found}else{newPhase(LO.hdr.phase,'');if(pendRest)cur.rest=pendRest}
       pendRest=null;
-      newDay('Workout '+LO.hdr.n);continue}
+      newDay(LO.hdr.day);continue}
     if(wMode){
-      if(PTITLE.test(L)||DAY.test(L))continue;
+      if(PTITLE.test(L)||DAY.test(L)||/^(pre[\s-]*phase|phase\s+[ivx\d]+)\s+\d+\s*x\s*\d+$/i.test(L))continue;
       var rm=!SPEC.test(L)&&L.match(/\brest\s+(\d+)\s*(seconds?|secs?|minutes?|mins?)\b/i);
       if(rm){var rv=parseInt(rm[1],10);pendRest=/min/i.test(rm[2])?rv*60:rv;continue}}
-    if(/triggering sessions/i.test(L)){trigMode=true;continue}
+    if(/triggering sessions/i.test(L)){trigMode=true;trigSeen=true;continue}
     var pm=L.match(PHASE);
     if(pm){
       if(trigMode&&/pre[\s-]*phase\s*-\s*phase/i.test(L)){skipped.push('Trigger sessions');continue}
@@ -1271,8 +1297,9 @@ function parse(rawLines){
       pref=pss;pssLeft--}
     if(!nm||!/[a-z]{3}/i.test(nm)||PTITLE.test(nm)){skipped.push(rest);continue}
     if(!day){if(wMode){skipped.push(rest);continue}newDay(null)}
-    var tail=rest.slice(sm.index+sm[0].length).replace(/^[\s,(]+|[\s)]+$/g,'');
-    var note=/^(each|per|total|alternating)\b[a-z\s]{0,18}$/i.test(tail)?tail.toLowerCase():'';
+    var tail=rest.slice(sm.index+sm[0].length).replace(/^[\s,]+|\s+$/g,'');
+    if(/^\([^()]*\)$/.test(tail))tail=tail.slice(1,-1).trim();
+    var note=/^(each|per|total|alternating|steps?)\b[a-z0-9\s()]{0,34}$/i.test(tail)?tail.toLowerCase().replace(/\s+/g,' '):'';
     var sl=parseInt(sm[1],10),sh=sm[2]?parseInt(sm[2],10):sl;
     var rl=parseInt(sm[3],10),rh=sm[4]?parseInt(sm[4],10):rl;
     if(!(sl>0&&sl<30)||!(rl>0&&rl<400)){skipped.push(rest);continue}
@@ -1286,7 +1313,7 @@ function parse(rawLines){
   phases=phases.filter(function(p){return p.days.length});
   if(rests&&rests.length>=phases.length)phases.forEach(function(p,k){p.rest=rests[k]});
   else if(rests&&rests.length)warnings.push('Rest periods not matched to phases — defaulting to 90s.');
-  return {phases:phases,warnings:warnings,skipped:skipped}}
+  return {phases:phases,warnings:warnings,skipped:skipped,trigSkipped:trigSeen}}
 
 return {parse:parse,SPEC:SPEC,degarble:degarble};
 }
@@ -1412,8 +1439,9 @@ function reviewImport(res,fname,total,vids){
   if(res.skipped.length)
     h+='<div class="tiny" style="margin-top:10px">'+res.skipped.length+
        ' line'+(res.skipped.length===1?'':'s')+' could not be read and were left out.</div>';
-  h+='<div class="tiny" style="margin-top:10px">Trigger sessions are not imported — they carry no sets or reps to track.</div>'+
-     '<div class="row" style="margin-top:14px">'+
+  if(res.trigSkipped)        /* Anabolic-style "build your own" trigger sessions, which have nothing to log */
+    h+='<div class="tiny" style="margin-top:10px">Trigger sessions are not imported — they carry no sets or reps to track.</div>';
+  h+='<div class="row" style="margin-top:14px">'+
      '<button class="btn ghost grow" id="i-no">Cancel</button>'+
      '<button class="btn pri grow" id="i-yes">Import</button></div>';
   openDlg(h);
