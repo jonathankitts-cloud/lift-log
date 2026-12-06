@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="smoke" cx="32%" cy="24%" r="92%">
+      <stop offset="0%"  stop-color="#2b2b33"/>
+      <stop offset="52%" stop-color="#17171b"/>
+      <stop offset="100%" stop-color="#0a0a0c"/>
+    </radialGradient>
+    <linearGradient id="grn" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%"   stop-color="#6ee79a"/>
+      <stop offset="60%"  stop-color="#4ade80"/>
+      <stop offset="100%" stop-color="#31c468"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#smoke)"/>
+  <!-- faint haze so it reads as smoke rather than flat black -->
+  <ellipse cx="150" cy="120" rx="170" ry="120" fill="#3a3a44" opacity=".30" filter="url(#soft)"/>
+  <ellipse cx="400" cy="430" rx="160" ry="110" fill="#000000" opacity=".45" filter="url(#soft)"/>
+
+  <!-- dumbbell, centred on 256,256 -->
+  <g fill="url(#grn)">
+    <!-- bar -->
+    <rect x="186" y="238" width="140" height="36" rx="18"/>
+    <!-- inner plates -->
+    <rect x="146" y="196" width="48" height="120" rx="22"/>
+    <rect x="318" y="196" width="48" height="120" rx="22"/>
+    <!-- outer plates -->
+    <rect x="98"  y="222" width="40" height="68"  rx="18"/>
+    <rect x="374" y="222" width="40" height="68"  rx="18"/>
+  </g>
+  <!-- end caps -->
+  <g fill="#8df3b2">
+    <rect x="74" y="238" width="22" height="36" rx="11"/>
+    <rect x="416" y="238" width="22" height="36" rx="11"/>
+  </g>
+</svg>
