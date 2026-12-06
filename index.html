@@ -8,17 +8,17 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Lift Log">
 <title>Lift Log</title>
-<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
-<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg" data-dark="icons/icon.svg" data-light="icons/icon-light.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" data-dark="icons/icon-192.png" data-light="icons/icon-light-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" data-dark="icons/apple-touch-icon.png" data-light="icons/apple-touch-icon-light.png">
+<link rel="manifest" href="manifest.webmanifest" data-dark="manifest.webmanifest" data-light="manifest-light.webmanifest">
 <meta name="application-name" content="Lift Log">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 :root{
   --bg:#111113; --surface:#1a1a1e; --surface2:#212127; --line:#2d2d35;
   --ink:#f0f0f3; --ink2:#a4a4ad; --ink3:#72727d;
-  --accent:#4ade80; --accent-ink:#0d2818;
+  --accent:#4ade80; --accent-ink:#0d2818; --accent-text:#4ade80;
   --warn:#fbbf24; --down:#f87171; --blue:#60a5fa;
   --r:14px;
   --safe-b:env(safe-area-inset-bottom,0px);
@@ -45,13 +45,39 @@ input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appear
 header{position:sticky;top:0;z-index:40;background:rgba(17,17,19,.90);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);padding:14px 16px 12px}
 .htop{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
 .brand{font-size:19px;font-weight:700;letter-spacing:-.02em}
-.brand span{color:var(--accent)}
+.brand span{color:var(--accent-text)}
 .hsub{font-size:12.5px;color:var(--ink3);margin-top:2px}
 
 main{padding:16px 16px 0;max-width:620px;margin:0 auto}
 .grid{display:grid;grid-template-columns:1fr;gap:0}
 .grid>.card,.grid>.ex{margin-bottom:12px}
 .ssmark{margin:6px 0 7px;font-weight:700;letter-spacing:.08em;grid-column:1/-1}
+.warncard{border-color:#4a3c18;background:#1f1a0e}
+.seg{display:flex;gap:6px;background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:4px;margin-top:10px}
+.seg button{flex:1;min-height:40px;border-radius:9px;font-size:14px;font-weight:620;color:var(--ink2)}
+.seg button.on{background:var(--accent);color:var(--accent-ink)}
+/* ---------- light mode: white surfaces, lilac accents ---------- */
+html[data-theme="light"]{color-scheme:light;
+  --bg:#ffffff; --surface:#f7f5fc; --surface2:#efebf7; --line:#e1dbec;
+  --ink:#1c1727; --ink2:#5a546b; --ink3:#878199;
+  --accent:#b79cf0; --accent-ink:#2a1560; --accent-text:#7a4fd0;
+  --warn:#a36500; --down:#cf3b3b; --blue:#2b67cc}
+html[data-theme="light"] body::before{background:radial-gradient(1200px 680px at 16% -10%,#f2ecfd 0%,rgba(242,236,253,0) 62%),var(--bg)}
+html[data-theme="light"] .tgl.on{border-color:#cbb6f4}
+html[data-theme="light"] .btn.danger{border-color:#f1c8c8}
+html[data-theme="light"] .pill.up{background:#efe7fd;border-color:#d8c7fa}
+html[data-theme="light"] .pill.hold{background:#fdf3dc;border-color:#f0daa3}
+html[data-theme="light"] .pill.down{background:#fde9e9;border-color:#f2c3c3}
+html[data-theme="light"] .pill.new{background:#e7effc;border-color:#c2d5f4}
+html[data-theme="light"] .ex.done{border-color:#d8c7fa}
+html[data-theme="light"] .logged td input{background:#f4effd;border-color:#ddd0f7}
+html[data-theme="light"] .timer.go{background:#f3edfd}
+html[data-theme="light"] .warncard{border-color:#efd8a0;background:#fff8e6}
+html[data-theme="light"] dialog::backdrop{background:rgba(40,28,64,.32)}
+html[data-theme="light"] header{background:rgba(255,255,255,.90)}
+html[data-theme="light"] nav{background:rgba(255,255,255,.94)}
+html[data-theme="light"] .ring circle{fill:none}
+html[data-theme="light"] .timer{box-shadow:0 10px 30px rgba(60,40,110,.16)}
 .tgls{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px;grid-column:1/-1}
 .tgl{display:inline-flex;align-items:center;gap:9px;padding:7px 13px 7px 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:13.5px;font-weight:620;color:var(--ink2);min-height:40px}
 .tgl .sw{flex:0 0 auto;width:32px;height:19px;border-radius:10px;background:var(--surface2);border:1px solid var(--line);position:relative;transition:background .15s}
@@ -65,7 +91,7 @@ main{padding:16px 16px 0;max-width:620px;margin:0 auto}
 .opttag{font-size:10.5px;color:var(--ink3);font-weight:650;letter-spacing:.05em;text-transform:uppercase;margin-left:6px}
 .prow{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
 .prow:last-child{border:0}
-.prow.on .pname{color:var(--accent)}
+.prow.on .pname{color:var(--accent-text)}
 .pname{font-size:15px;font-weight:600;letter-spacing:-.01em}
 a.btn{text-decoration:none}
 a.btn.vid{padding:7px 9px;min-height:36px;flex:0 0 auto;color:var(--blue)}
@@ -111,7 +137,7 @@ a.btn.vid{padding:7px 9px;min-height:36px;flex:0 0 auto;color:var(--blue)}
 
 /* pills */
 .pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:650;letter-spacing:.02em;background:var(--surface2);color:var(--ink2);border:1px solid var(--line)}
-.pill.up{background:#13301f;color:var(--accent);border-color:#1e4a2f}
+.pill.up{background:#13301f;color:var(--accent-text);border-color:#1e4a2f}
 .pill.hold{background:#2e2714;color:var(--warn);border-color:#4a3c18}
 .pill.down{background:#331a1c;color:var(--down);border-color:#4a2427}
 .pill.new{background:#14283d;color:var(--blue);border-color:#1e3e5c}
@@ -152,12 +178,12 @@ table.sets td:last-child,table.sets th:last-child{padding-right:10px;width:44px}
 .ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
 .tlabel{font-size:12px;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;font-weight:650}
 .tbig{font-size:25px;font-weight:720;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1.1}
-.timer.go .tbig{color:var(--accent)}
+.timer.go .tbig{color:var(--accent-text)}
 
 /* nav */
 nav{position:fixed;left:0;right:0;bottom:0;z-index:60;background:rgba(17,17,19,.94);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-top:1px solid var(--line);display:flex;padding-bottom:var(--safe-b)}
 nav button{flex:1;padding:9px 4px 10px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;font-weight:600;color:var(--ink3);letter-spacing:.02em}
-nav button.on{color:var(--accent)}
+nav button.on{color:var(--accent-text)}
 nav svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 
 /* misc */
@@ -188,6 +214,15 @@ label.f span{display:block;font-size:12px;color:var(--ink3);margin-bottom:5px;fo
 .syncdot.ok{background:var(--accent)}
 .syncdot.local{background:var(--warn)}
 </style>
+<script>
+/* paint in the saved theme straight away, and point the icon links at that theme's icon */
+(function(){try{var s=JSON.parse(localStorage.getItem('liftlog.v2')||'{}'),t=(s&&s.settings&&s.settings.theme==='light')?'light':'dark';
+  document.documentElement.setAttribute('data-theme',t);
+  var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#ffffff':'#111113');
+  var ls=document.querySelectorAll('link[data-light]');
+  for(var i=0;i<ls.length;i++){var w=ls[i].getAttribute(t==='light'?'data-light':'data-dark');if(w)ls[i].setAttribute('href',w)}
+}catch(e){}})();
+</script>
 </head>
 <body>
 
@@ -307,7 +342,7 @@ function fromE1(e,r){return e/(1+r/30)}
 var MAPS=null;
 
 /* ---------------- state ---------------- */
-var S={v:3,settings:{unit:'lb',plate:5,sound:true,vibrate:true,autoRest:true,rest:{},inc:{},role:{}},
+var S={v:3,settings:{unit:'lb',plate:5,sound:true,vibrate:true,autoRest:true,rest:{},inc:{},role:{},theme:'dark'},
   programs:[],activeId:null,cur:{phaseId:null,dayId:null},active:null,logs:[]};
 var DB=null,UID=null,SYNC='local';
 var LSK='liftlog.v2';
@@ -361,6 +396,13 @@ document.addEventListener('visibilitychange',function(){   /* installed apps are
   if(document.visibilityState==='visible')setTimeout(backupNudge,800)});
 var saveT=null;
 function save(){saveLocal()}
+function applyTheme(){
+  var t=S.settings&&S.settings.theme==='light'?'light':'dark';
+  document.documentElement.setAttribute('data-theme',t);
+  var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#ffffff':'#111113');
+  var ls=document.querySelectorAll('link[data-light]');
+  for(var i=0;i<ls.length;i++){var w=ls[i].getAttribute(t==='light'?'data-light':'data-dark');
+    if(w&&ls[i].getAttribute('href')!==w)ls[i].setAttribute('href',w)}}
 function setSync(m){SYNC=m;var d=$('#sdot');if(d)d.className='syncdot '+m}
 
 /* ---------------- program helpers ---------------- */
@@ -636,7 +678,7 @@ function renderToday(){
   var v=$('#v-today');v.innerHTML='';
   $('#btn-finish').style.display=S.active?'':'none';
 
-  if(!STORE_OK)v.appendChild(el('<div class="card" style="border-color:#4a3c18;background:#1f1a0e">'+
+  if(!STORE_OK)v.appendChild(el('<div class="card warncard">'+
     '<div class="ctitle"><h3>This browser won\u2019t save your log</h3></div>'+
     '<div class="muted" style="margin-top:4px">Nothing you enter here will survive closing the page. '+
     'Open the app from its link in Safari and add it to your Home Screen instead.</div></div>'));
@@ -1054,6 +1096,18 @@ function renderHistory(){
 function renderSettings(){
   var v=$('#v-settings');v.innerHTML='';
   $('#hsub').textContent='Settings';
+  var dc=ce('div','card'),lt=S.settings.theme==='light';
+  dc.appendChild(el('<div class="ctitle"><h3>Display</h3><span class="tiny">'+(lt?'Light mode':'Dark mode')+'</span></div>'));
+  var seg=ce('div','seg');seg.setAttribute('role','radiogroup');
+  [['dark','Dark'],['light','Light']].forEach(function(o){
+    var b=ce('button',(S.settings.theme===o[0]?'on':''));b.type='button';b.textContent=o[1];
+    b.setAttribute('role','radio');b.setAttribute('aria-checked',S.settings.theme===o[0]?'true':'false');
+    b.onclick=function(){if(S.settings.theme===o[0])return;S.settings.theme=o[0];save();applyTheme();renderSettings();
+      toast(o[0]==='light'?'Light mode':'Dark mode')};
+    seg.appendChild(b)});
+  dc.appendChild(seg);
+  dc.appendChild(el('<div class="tiny" style="margin-top:8px">Dark is black and green; Light is white and lilac. The home-screen icon matches the mode you are in when you install the app.</div>'));
+  v.appendChild(dc);
   var c=ce('div','card');
   c.innerHTML='<div class="ctitle"><h3>Units & progression</h3></div>'+
     '<div class="g2" style="margin-top:10px">'+
@@ -1245,6 +1299,7 @@ function go(v){
     b.classList.toggle('on',b.dataset.v===v)});
   renderAll();window.scrollTo(0,0)}
 function renderAll(){
+  applyTheme();                      /* a restored backup or synced state may carry the other theme */
   if(VIEW==='today')renderToday();
   else if(VIEW==='program')renderProgram();
   else if(VIEW==='history')renderHistory();
@@ -1560,7 +1615,7 @@ function reviewHome(res,P,total,vids){
     (res.phases.length===1?'':'s')+(vids?', '+vids+' with a video link':'')+'. It is added to <b>'+esc(P.name)+
     '</b>; the gym version is kept.</div>';
   if(same)h+='<div class="tiny" style="margin-bottom:10px">Matches the gym version workout for workout.</div>';
-  else h+='<div class="card" style="border-color:#4a3c18;background:#1f1a0e;margin-bottom:10px"><div class="muted">'+
+  else h+='<div class="card warncard" style="margin-bottom:10px"><div class="muted">'+
     'This PDF is laid out differently: '+res.phases.length+' phases ('+shape(res.phases)+' workouts) against the gym version\u2019s '+
     gym.length+' ('+shape(gym)+'). Switching matches workouts by position; any without a match opens the closest one.</div></div>';
   h+='<div class="sep"></div>';
@@ -1634,6 +1689,7 @@ function migrate(p){
   if(!p.settings.rest)p.settings.rest={};
   if(!p.settings.inc)p.settings.inc={};
   if(!p.settings.role)p.settings.role={};
+  if(p.settings.theme!=='light')p.settings.theme='dark';
   if(p.settings.unit==null)p.settings.unit='lb';
   if(p.settings.plate==null)p.settings.plate=5;
   if(p.settings.sound==null)p.settings.sound=true;
@@ -1648,6 +1704,7 @@ try{
   var hadLegacy=!!(lp&&lp.program&&!lp.programs);
   S=migrate(lp||S);
   if(hadLegacy)saveLocal();        /* persist the upgraded shape straight away */
+  applyTheme();
   go('today');
   setTimeout(backupNudge,1500);
 }catch(bootErr){

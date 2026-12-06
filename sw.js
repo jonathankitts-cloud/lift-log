@@ -1,7 +1,9 @@
 /* Lift Log service worker: the app opens with no signal; updates land when online. */
-const CACHE = 'liftlog-v1';
+const CACHE = 'liftlog-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon.svg',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png'];
+  './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png',
+  './manifest-light.webmanifest', './icons/icon-light.svg', './icons/icon-light-192.png', './icons/icon-light-512.png',
+  './icons/maskable-light-512.png', './icons/apple-touch-icon-light.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
