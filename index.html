@@ -57,7 +57,7 @@ main{padding:16px 16px 0;max-width:620px;margin:0 auto}
 .prow.on .pname{color:var(--accent)}
 .pname{font-size:15px;font-weight:600;letter-spacing:-.01em}
 a.btn{text-decoration:none}
-a.btn.vid{padding:7px 9px;min-height:36px;flex:0 0 auto}
+a.btn.vid{padding:7px 9px;min-height:36px;flex:0 0 auto;color:var(--blue)}
 
 /* unfolded / tablet: use the width instead of a lone centre column */
 @media (min-width:760px){
@@ -597,8 +597,9 @@ function renderToday(){
     c.onclick=function(){S.cur.phaseId=x.id;S.cur.dayId=x.days[0].id;save();renderToday()};
     ph.appendChild(c)});
   v.appendChild(ph);
-  v.appendChild(el('<div class="tiny" style="margin:-2px 0 12px">'+esc(p.note)+' · '+esc(p.freq)+
-    ' · rest '+(p.rest>=60?(p.rest/60)+' min':p.rest+' sec')+'</div>'));
+  var sub=[];if(p.note)sub.push(esc(p.note));if(p.freq)sub.push(esc(p.freq));
+  sub.push('rest '+(p.rest>=60?(p.rest/60)+' min':p.rest+' sec'));
+  v.appendChild(el('<div class="tiny" style="margin:-2px 0 12px">'+sub.join(' · ')+'</div>'));
 
   var dgrid=ce('div','grid');
   p.days.forEach(function(d){
@@ -630,7 +631,7 @@ function exCard(it){
 
   var head=ce('div','exhead');
   var hl=el('<div class="grow"><div class="exname">'+esc(it.name)+'</div>'+
-    '<div class="exmeta">'+setTxt+' × '+repTxt+(it.mode==='sec'?' sec':' reps')+
+    '<div class="exmeta">'+setTxt+' × '+repTxt+(it.mode==='sec'?' sec':' reps')+(it.note?' '+esc(it.note):'')+
     ' · rest '+restFor(it)+'s</div></div>');
   hl.style.cursor='pointer';
   hl.onclick=function(){exSheet(it)};
@@ -703,7 +704,7 @@ function exSheet(it){
     '<div class="muted" style="margin-bottom:12px">'+
     (it.setsLow===it.setsHigh?it.setsLow:it.setsLow+'–'+it.setsHigh)+' × '+
     (it.repLow===it.repHigh?it.repLow:it.repLow+'–'+it.repHigh)+
-    (it.mode==='sec'?' sec':' reps')+'</div>'+
+    (it.mode==='sec'?' sec':' reps')+(it.note?' '+esc(it.note):'')+'</div>'+
     '<div class="g2"><label class="f"><span>Rest (sec)</span>'+
     '<input type="number" id="x-rest" value="'+restFor(it)+'"></label>'+
     '<label class="f"><span>Weight step ('+esc(u)+')</span>'+
@@ -1139,17 +1140,47 @@ var DROP=[/©/,/all rights reserved/i,/blueprints?$/i,/mindpumpmedia/i,/^\*\*/,/
   /cannot last longer/i,/pick exercises that target/i,/create your own trigger/i,/^sample trigger sessions$/i,
   /^trigger session \d/i,/^\d+$/];
 
-function bw(n){return /bodyweight|\bband\b|chin-?up|pull-?up|\bdips?\b|plank|sissy|sit-?up|leg raise|air squat/i.test(n)
-  && !/weighted/i.test(n)}
+function bw(n){return /bodyweight|\bband\b|chin-?up|pull-?up|push-?ups?\b|\bdips?\b|plank|sissy|sit-?up|leg raise|air squat|crunch|kegels?|vacuum|bird dog|clam|tube walk|dead bug|(?:single[\s-]leg |glute )(?:hip )?bridge/i.test(n)
+  && !/weighted|barbell|dumbbell|cable|machine|plate/i.test(n)}
+
+/* Some MAPS PDFs embed a font whose text map is missing letters; pdf.js then returns those
+   glyphs shifted down by 29 ("+iS )lexor" for "Hip Flexor"). Repair a line only when it is
+   clearly scrambled, so ordinary names such as "McGill" or "(assisted)" are left alone. */
+function degarble(L){
+  if(L.length>95)return L;                                            /* prose is dropped anyway */
+  var body=L,pre='',pm=L.match(/^(su.?perset\s*[:：-]\s*)(.*)$/i);
+  if(pm){pre=pm[1];body=pm[2]}
+  var inner=(body.match(/[a-z][D-Z\[\]\\^]/g)||[]).length;            /* lower then shifted-lower */
+  var lead=(body.match(/(?:^|\s)[$%&')*+,.\/0-9:;<=][a-z]/g)||[]).length; /* shifted capital before a word */
+  if(!(inner>=2||(inner>=1&&lead>=1)))return L;
+  return pre+body.split(/(\s+|-|\/)/).map(function(tok){
+    if(!/[a-z]/.test(tok))return tok;                                   /* separators, numbers, ALL CAPS */
+    var out='';
+    for(var k=0;k<tok.length;k++){
+      var c=tok.charCodeAt(k);
+      if(k===0&&c>=36&&c<=61&&/[A-Za-z]/.test(tok.charAt(1)))out+=String.fromCharCode(c+29);
+      else if(k>0&&c>=68&&c<=93)out+=String.fromCharCode(c+29);
+      else out+=tok.charAt(k)}
+    return out}).join('')}
+
+/* "PHASE I WORKOUT #3" headings (often letter-spaced: "P H A S E I W O R K O U T # 3") */
+var WHDR=/^(?:(pre-?phase)|phase([ivx]+|\d+))?workout#?(\d+)/i;
+function workoutHeader(L){
+  var sq=L.replace(/full\s*workout/ig,'').replace(/\s+/g,'');
+  var m=sq.match(WHDR);
+  if(!m||sq.length>m[0].length+2)return null;
+  var ph=m[1]?'Pre Phase':(m[2]?'Phase '+m[2].toUpperCase():'Program');
+  return {phase:ph,n:parseInt(m[3],10)}}
+var PTITLE=/^(pre[\s-]*phase|phase\s+[ivx\d]+)$/i;
 
 function repair(lines){
   /* pair an orphan "3 x 12-15" with the name on the next (or previous) line */
   var out=[],i=0;
-  function J(x,y){return {t:x.t+' '+y.t,url:x.url||y.url}}
+  function J(x,y){return {t:x.t+' '+y.t,url:x.url||y.url,hdr:null}}
   while(i<lines.length){
     var a=lines[i],b=lines[i+1];
-    if(BARE.test(a.t)&&b&&!SPEC.test(b.t)&&!SUPER.test(b.t)&&/[a-z]{3}/i.test(b.t)){out.push(J(b,a));i+=2;continue}
-    if(b&&BARE.test(b.t)&&!SPEC.test(a.t)&&!SUPER.test(a.t)&&/[a-z]{3}/i.test(a.t)&&!PHASE.test(a.t)&&!DAY.test(a.t)){
+    if(BARE.test(a.t)&&b&&!b.hdr&&!SPEC.test(b.t)&&!SUPER.test(b.t)&&!PTITLE.test(b.t)&&/[a-z]{3}/i.test(b.t)){out.push(J(b,a));i+=2;continue}
+    if(b&&!a.hdr&&BARE.test(b.t)&&!SPEC.test(a.t)&&!SUPER.test(a.t)&&/[a-z]{3}/i.test(a.t)&&!PHASE.test(a.t)&&!DAY.test(a.t)&&!PTITLE.test(a.t)){
       out.push(J(a,b));i+=2;continue}
     out.push(a);i++}
   return out}
@@ -1170,8 +1201,10 @@ function parse(rawLines){
   for(i=0;i<rawLines.length;i++){
     var raw=rawLines[i];
     if(raw&&typeof raw==='object'){L=String(raw.t||'');U=raw.url||null}else{L=String(raw||'');U=null}
-    L=L.replace(/\s+/g,' ').trim();
+    L=degarble(L.replace(/\s+/g,' ').trim());
     if(!L||/^@@PAGE/.test(L))continue;
+    var wh=workoutHeader(L);
+    if(wh){lines.push({t:L,url:null,hdr:wh});continue}
     var drop=false;
     for(var d=0;d<DROP.length;d++)if(DROP[d].test(L)){drop=true;break}
     if(drop)continue;
@@ -1179,12 +1212,15 @@ function parse(rawLines){
     if(!DAY.test(L)&&!PHASE.test(L)){
       var pre;do{pre=L;L=L.replace(NOISE,'')}while(L!==pre);
       L=L.trim();if(!L)continue}
-    lines.push({t:L,url:(U&&/^https:\/\//i.test(U))?U:null})}
+    lines.push({t:L,url:(U&&/^https:\/\//i.test(U))?U:null,hdr:null})}
   lines=repair(lines);
+  /* a PDF laid out as "PHASE x WORKOUT #n" tables: its calendar's DAY rows are not workouts */
+  var wMode=lines.some(function(o){return o.hdr});
 
   var rests=restMap(rawLines.map(function(x){
     return String((x&&typeof x==='object')?(x.t||''):(x||'')).replace(/\s+/g,' ').trim()}));
   var phases=[],cur=null,day=null,ss=null,ssSeen=0,ssLeft=0,warnings=[],skipped=[],trigMode=false,n=0;
+  var pendRest=null,pss=null,pssLeft=0;
 
   function newPhase(name,tail){
     var weeks=(tail.match(/weeks?\s*[\d–—-]+[\d]*/i)||[''])[0];
@@ -1195,10 +1231,20 @@ function parse(rawLines){
   function newDay(nm){
     if(!cur)newPhase('Program','');
     day={id:'d'+(++n),name:nm||('Day '+(cur.days.length+1)),items:[]};
-    cur.days.push(day);ss=null}
+    cur.days.push(day);ss=null;pss=null;pssLeft=0}
 
   for(i=0;i<lines.length;i++){
     var LO=lines[i];L=LO.t;
+    if(LO.hdr){
+      var want=LO.hdr.phase.toLowerCase(),found=null;
+      for(var q=0;q<phases.length;q++)if(phases[q].name.toLowerCase()===want)found=phases[q];
+      if(found){cur=found}else{newPhase(LO.hdr.phase,'');if(pendRest)cur.rest=pendRest}
+      pendRest=null;
+      newDay('Workout '+LO.hdr.n);continue}
+    if(wMode){
+      if(PTITLE.test(L)||DAY.test(L))continue;
+      var rm=!SPEC.test(L)&&L.match(/\brest\s+(\d+)\s*(seconds?|secs?|minutes?|mins?)\b/i);
+      if(rm){var rv=parseInt(rm[1],10);pendRest=/min/i.test(rm[2])?rv*60:rv;continue}}
     if(/triggering sessions/i.test(L)){trigMode=true;continue}
     var pm=L.match(PHASE);
     if(pm){
@@ -1216,16 +1262,23 @@ function parse(rawLines){
     if(!rest)continue;
 
     var sm=rest.match(SPEC);
-    if(!sm){ if(/[a-z]{4}/i.test(rest)&&rest.length<60&&!day) newDay(rest); continue }
+    if(!sm){ if(!wMode&&/[a-z]{4}/i.test(rest)&&rest.length<60&&!day) newDay(rest); continue }
 
     var nm=rest.slice(0,sm.index).replace(/[\s:.\-–—]+$/,'').trim();
-    if(!nm||!/[a-z]{3}/i.test(nm)){skipped.push(rest);continue}
-    if(!day)newDay(null);
+    var spx=nm.match(/^su.?perset\s*[:：-]\s*(.+)$/i),pref=null;
+    if(spx){nm=spx[1].trim();
+      if(!(pss&&pssLeft>0)){pss=String.fromCharCode(65+(ssSeen++));pssLeft=2}
+      pref=pss;pssLeft--}
+    if(!nm||!/[a-z]{3}/i.test(nm)||PTITLE.test(nm)){skipped.push(rest);continue}
+    if(!day){if(wMode){skipped.push(rest);continue}newDay(null)}
+    var tail=rest.slice(sm.index+sm[0].length).replace(/^[\s,(]+|[\s)]+$/g,'');
+    var note=/^(each|per|total|alternating)\b[a-z\s]{0,18}$/i.test(tail)?tail.toLowerCase():'';
     var sl=parseInt(sm[1],10),sh=sm[2]?parseInt(sm[2],10):sl;
     var rl=parseInt(sm[3],10),rh=sm[4]?parseInt(sm[4],10):rl;
     if(!(sl>0&&sl<30)||!(rl>0&&rl<400)){skipped.push(rest);continue}
     day.items.push({name:nm,setsLow:sl,setsHigh:Math.max(sl,sh),repLow:rl,repHigh:Math.max(rl,rh),
-      mode:/sec/i.test(sm[5]||'')?'sec':'reps',bw:bw(nm),ss:ssLeft>0?ss:null,url:LO.url||null});
+      mode:/sec/i.test(sm[5]||'')?'sec':'reps',bw:bw(nm),ss:pref||(ssLeft>0?ss:null),url:LO.url||null,
+      note:note||undefined});
     if(ssLeft>0&&--ssLeft===0)ss=null}
 
   phases.forEach(function(p){p.days=p.days.filter(function(d){return d.items.length});
@@ -1235,7 +1288,7 @@ function parse(rawLines){
   else if(rests&&rests.length)warnings.push('Rest periods not matched to phases — defaulting to 90s.');
   return {phases:phases,warnings:warnings,skipped:skipped}}
 
-return {parse:parse,SPEC:SPEC};
+return {parse:parse,SPEC:SPEC,degarble:degarble};
 }
 
 /* ---------------- PDF import ---------------- */
