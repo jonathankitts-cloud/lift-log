@@ -163,7 +163,20 @@ table.sets input{text-align:center;padding:10px 6px}
 table.sets td:last-child,table.sets th:last-child{padding-right:10px;width:44px}
 .sx{background:transparent;border:0;color:var(--ink3);font-size:19px;line-height:1;padding:6px 8px}
 .logged td input{background:#131a15;border-color:#1e3a26}
-.inline-add{padding:8px 14px 14px;display:flex;gap:8px}
+.inline-add{padding:8px 14px 14px;display:flex;gap:8px;flex-wrap:wrap}
+.inline-add .swapbtn{margin-left:auto}
+.swapnote{display:block;font-size:12.5px;color:var(--accent-text);font-weight:560;margin-top:2px;font-style:normal}
+.ex.skipped{opacity:.72;border-style:dashed}
+.ex.skipped .exhead{align-items:center}
+.hist.skip span{color:var(--ink3)}
+.radios{display:grid;gap:8px}
+.radios label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--surface2)}
+.radios input{appearance:auto;-webkit-appearance:radio;width:18px;height:18px;flex:0 0 18px;padding:0;border:0;background:none;margin:2px 0 0;accent-color:var(--accent)}
+.radios b{display:block;font-size:14.5px;font-weight:620}
+.radios em{display:block;font-style:normal;font-size:12.5px;color:var(--ink3);margin-top:1px}
+.radios label:has(input:checked){border-color:var(--accent)}
+.whys{display:flex;flex-wrap:wrap;gap:7px}
+.linkbtn{background:none;border:0;padding:0;color:var(--accent-text);font:inherit;font-weight:600;text-decoration:underline;min-height:0}
 
 /* rest timer dock */
 #dock{position:fixed;left:0;right:0;bottom:calc(60px + var(--safe-b));z-index:50;padding:0 12px;pointer-events:none;transition:transform .22s ease,opacity .22s ease;transform:translateY(130%);opacity:0}
@@ -641,18 +654,26 @@ function finishSession(){
   var pr=sessionProg(),d=sessionDay(),p=phaseIn(pr,S.active.pid);
   if(!d){S.active=null;save();renderToday();return}
   var entries=[],total=0;
+  var skipped=[];
   for(var i=0;i<d.items.length;i++){var it=d.items[i],rows=S.active.log[it.id]||[];
-    var sets=[];
+    var grp={},order=[],nd=0;
     for(var j=0;j<rows.length;j++){var r=rows[j];
-      if(r.done&&Number(r.r)>0){sets.push({w:Number(r.w)||0,r:Number(r.r)});total++}}
-    if(sets.length)entries.push({name:it.name,key:key(it.name),repLow:it.repLow,repHigh:it.repHigh,
-      mode:it.mode,bw:it.bw,sets:sets})}
+      if(r.done&&Number(r.r)>0){var nm=r.n||it.name,gk=nm+'\u0000'+(r.o||'');
+        if(!grp[gk]){grp[gk]={name:nm,was:r.o||'',sets:[]};order.push(gk)}
+        grp[gk].sets.push({w:Number(r.w)||0,r:Number(r.r)});total++;nd++}}
+    order.forEach(function(gk){var g=grp[gk],e={name:g.name,key:key(g.name),repLow:it.repLow,repHigh:it.repHigh,
+      mode:it.mode,bw:g.name===it.name?it.bw:isBW(g.name),sets:g.sets};
+      if(g.was&&key(g.was)!==key(g.name))e.was=g.was;
+      entries.push(e)});
+    var sk=skipOf(it);
+    if(sk)skipped.push({name:asDone(it).name,reason:sk.reason||'',after:nd})}
   if(!total){
     confirmDlg('Nothing logged','No completed sets in this session. Discard it?','Discard',function(){
       S.active=null;save();renderToday()});return}
   S.logs.push({id:uid(),ts:Date.now(),pid:S.active.pid,phaseName:p?p.name:'',
     progName:pr?pr.name:'',did:S.active.did,dayName:d.name,entries:entries,
     express:!!(pr&&pr.express),home:!!(pr&&pr.atHome)});
+  if(skipped.length)S.logs[S.logs.length-1].skipped=skipped;
   S.active=null;stopRest();save();
   toast(total+' set'+(total===1?'':'s')+' saved');
   renderToday();
@@ -665,12 +686,12 @@ function logRow(itId,idx){
   if(!it)return;
   var rows=S.active.log[itId],r=rows[idx];
   if(!(Number(r.r)>0)){toast('Enter reps first');return}
-  r.done=true;
+  r.done=true;var dn=asDone(it);r.n=dn.name;if(dn!==it)r.o=it.name;else delete r.o;   /* what you actually did */
   /* carry weight down to later blank rows */
   for(i=idx+1;i<rows.length;i++)if(rows[i].w===''&&!rows[i].done)rows[i].w=r.w;
   save();
   var anyLeft=rows.some(function(x){return !x.done});
-  if(S.settings.autoRest)startRest(restFor(it),anyLeft?('Rest · '+it.name):('Rest · after '+it.name));
+  if(S.settings.autoRest)startRest(restFor(it),anyLeft?('Rest · '+asDone(it).name):('Rest · after '+asDone(it).name));
   renderToday()}
 
 /* ---------------- render: Today ---------------- */
@@ -698,8 +719,8 @@ function renderToday(){
     var xp=!!sp.express,req=[],opt=[];
     d.items.forEach(function(it){(xp&&roleOf(it)==='acc'?opt:req).push(it)});
     var done=0,tot=0;
-    req.forEach(function(it){var rows=S.active.log[it.id]||[];
-      tot+=rows.length;done+=rows.filter(function(x){return x.done}).length});
+    req.forEach(function(it){var rows=S.active.log[it.id]||[],dn=rows.filter(function(x){return x.done}).length;
+      tot+=skipOf(it)?dn:rows.length;done+=dn});
     v.appendChild(modeToggles(sp));
     v.appendChild(el('<div class="statgrid">'+
       '<div class="stat"><b>'+done+'/'+tot+'</b><span>Sets</span></div>'+
@@ -770,8 +791,10 @@ function unitTxt(it){                 /* " reps each leg", " sec each side", " t
   var n=it.note||'';
   if(/^(total\s+)?steps?\b/i.test(n))return ' '+esc(n);
   return (it.mode==='sec'?' sec':' reps')+(n?' '+esc(n):'')}
-function exCard(it){
-  var rows=S.active.log[it.id]||[],rec=recommend(it),u=S.settings.unit;
+function exCard(slot){
+  var it=asDone(slot),sw=it!==slot,sk=skipOf(slot);
+  var rows=S.active.log[slot.id]||[],rec=recommend(it),u=S.settings.unit;
+  if(sk)return skipCard(slot,it,sk,rows);
   var allDone=rows.length&&rows.every(function(x){return x.done});
   var c=ce('div','ex'+(allDone?' done':''));
   var setTxt=it.setsLow===it.setsHigh?it.setsLow:(it.setsLow+'–'+it.setsHigh);
@@ -780,8 +803,9 @@ function exCard(it){
 
   var head=ce('div','exhead');
   var hl=el('<div class="grow"><div class="exname">'+esc(it.name)+'</div>'+
+    (sw?'<div class="swapnote">Instead of '+esc(slot.name)+'</div>':'')+
     '<div class="exmeta">'+setTxt+' × '+repTxt+unitTxt(it)+
-    ' · rest '+restFor(it)+'s</div></div>');
+    ' · rest '+restFor(slot)+'s</div></div>');
   hl.style.cursor='pointer';
   hl.onclick=function(){exSheet(it)};
   head.appendChild(hl);
@@ -824,7 +848,7 @@ function exCard(it){
         if(iw.value!=='')r.w=iw.value; if(ir.value!=='')r.r=ir.value;
         if(r.w===''&&rec.w!=null)r.w=rec.w;
         if(r.r==='')r.r=rec.reps;
-        logRow(it.id,idx)};
+        logRow(slot.id,idx)};
       tda.appendChild(ok)}
     tr.appendChild(tda);
     tb.appendChild(tr)});
@@ -837,11 +861,93 @@ function exCard(it){
   bd.disabled=rows.length<=1;
   bd.onclick=function(){for(var i=rows.length-1;i>=0;i--)if(!rows[i].done){rows.splice(i,1);break}
     save();renderToday()};
-  var br=ce('button','btn sm ghost');br.textContent='Rest '+restFor(it)+'s';
-  br.onclick=function(){startRest(restFor(it),'Rest · '+it.name)};
-  add.appendChild(ba);add.appendChild(bd);add.appendChild(br);
+  var br=ce('button','btn sm ghost');br.textContent='Rest '+restFor(slot)+'s';
+  br.onclick=function(){startRest(restFor(slot),'Rest · '+it.name)};
+  var bs=ce('button','btn sm ghost swapbtn');bs.textContent='Swap';
+  bs.onclick=function(){swapDlg(slot)};
+  add.appendChild(ba);add.appendChild(bd);add.appendChild(br);add.appendChild(bs);
   c.appendChild(add);
   return c}
+
+/* ---------------- swap / skip during a workout ----------------
+   "Just today" lives on the session (S.active.swap / S.active.skip); the slot keeps the
+   program's sets, reps and rest. "From now on" renames the exercise in the program. Each
+   logged set remembers what was actually done (r.n, and r.o = what it replaced). */
+var SKIPWHY=['Equipment taken','Pain or discomfort','Short on time','Didn’t want to'];
+function isBW(n){return /bodyweight|\bband\b|chin-?up|pull-?up|push-?ups?\b|\bdips?\b|plank|sissy|sit-?up|leg raise|air squat|crunch|kegels?|vacuum|bird dog|clam|tube walk|dead bug|(?:single[\s-]leg |glute )(?:hip )?bridge/i.test(n)}
+function swapOf(it){var a=S.active;return (a&&a.swap&&a.swap[it.id])||''}
+function skipOf(it){var a=S.active;return (a&&a.skip&&a.skip[it.id])||null}
+function asDone(it){   /* the exercise you're actually doing in this slot today */
+  var s=swapOf(it);if(!s)return it;
+  var v={};for(var k in it)if(it.hasOwnProperty(k))v[k]=it[k];
+  v.name=s;v.url=null;v.note=undefined;v.bw=isBW(s);return v}
+function placesOf(it){   /* every spot this exercise fills in the program's current version */
+  var P=sessionProg(),k=key(it.name),out=[];if(!P)return out;
+  P.phases.forEach(function(ph){ph.days.forEach(function(d){d.items.forEach(function(x){if(key(x.name)===k)out.push(x)})})});
+  return out}
+function stampDone(it){   /* sets already logged keep the name they were logged under */
+  var nm=asDone(it).name;
+  (S.active.log[it.id]||[]).forEach(function(r){if(r.done&&!r.n){r.n=nm;if(nm!==it.name)r.o=it.name}})}
+function doSwap(slot,name,scope){
+  name=String(name||'').replace(/\s+/g,' ').trim();
+  if(name===name.toLowerCase())name=name.replace(/(^|[\s(\/-])([a-z])/g,function(m,a,c){return a+c.toUpperCase()});   /* goblet squat -> Goblet Squat */
+  if(!name){toast('Type the exercise you’re doing instead');return false}
+  stampDone(slot);
+  S.active.swap=S.active.swap||{};
+  if(scope==='today'){
+    if(key(name)===key(slot.name))delete S.active.swap[slot.id];else S.active.swap[slot.id]=name;
+    save();renderToday();toast(key(name)===key(slot.name)?'Back to '+slot.name:'Swapped for today');return true}
+  var old=slot.name,oldRole=roleOf(slot),list=scope==='all'?placesOf(slot):[slot];
+  if(S.settings.rest[key(old)]!=null&&S.settings.rest[key(name)]==null)S.settings.rest[key(name)]=S.settings.rest[key(old)];
+  list.forEach(function(x){x.name=name;x.url=null;x.note=undefined;x.bw=isBW(name)});
+  S.settings.role=S.settings.role||{};
+  if(!S.settings.role[key(name)]&&autoRole({name:name})!==oldRole)S.settings.role[key(name)]=oldRole;   /* keep its main/accessory spot */
+  delete S.active.swap[slot.id];
+  save();renderToday();
+  toast(name+' replaces '+old+(list.length>1?' in all '+list.length+' places':' from now on'));return true}
+function doSkip(slot,reason){
+  stampDone(slot);
+  S.active.skip=S.active.skip||{};S.active.skip[slot.id]={reason:reason||''};
+  save();renderToday();toast('Skipped '+asDone(slot).name)}
+function unskip(slot){if(S.active.skip)delete S.active.skip[slot.id];save();renderToday()}
+function skipCard(slot,it,sk,rows){
+  var nd=rows.filter(function(x){return x.done}).length;
+  var c=ce('div','ex skipped');
+  var h=ce('div','exhead');
+  h.appendChild(el('<div class="grow"><div class="exname">'+esc(it.name)+'</div>'+
+    '<div class="exmeta">'+(nd?'Stopped after '+nd+' set'+(nd===1?'':'s'):'Skipped today')+(sk.reason?' · '+esc(sk.reason):'')+'</div></div>'));
+  var u=ce('button','btn sm ghost');u.textContent='Undo';u.onclick=function(){unskip(slot)};
+  h.appendChild(u);c.appendChild(h);return c}
+function swapDlg(slot){
+  var it=asDone(slot),sw=it!==slot,n=placesOf(slot).length,P=sessionProg();
+  var h='<div class="ctitle"><h3>'+esc(it.name)+'</h3></div>'+
+    (sw?'<div class="tiny" style="margin:4px 0 2px">Swapped today for '+esc(slot.name)+'. <button class="linkbtn" id="sw-back" type="button">Switch back</button></div>':'')+
+    '<div class="tlabel" style="margin:14px 0 8px">Swap for another exercise</div>'+
+    '<label class="f"><span>Exercise you’re doing instead</span><input id="sw-name" type="text" autocomplete="off" autocapitalize="words" placeholder="e.g. Dumbbell Bench Press"></label>'+
+    '<div class="radios" id="sw-scope">'+
+      '<label><input type="radio" name="sw-scope" value="today" checked><span><b>Just today</b><em>Next time, '+esc(slot.name)+' is back</em></span></label>'+
+      '<label><input type="radio" name="sw-scope" value="day"><span><b>From now on</b><em>Replaces it on this day of the program</em></span></label>'+
+      (n>1?'<label><input type="radio" name="sw-scope" value="all"><span><b>From now on, everywhere</b><em>All '+n+' places it appears in '+esc(P?P.name:'this program')+'</em></span></label>':'')+
+    '</div>'+
+    '<button class="btn pri wide" id="sw-go" type="button" style="margin-top:12px">Swap</button>'+
+    '<div class="tlabel" style="margin:20px 0 8px">Skip it today</div>'+
+    '<div class="tiny" style="margin-bottom:8px">Reason (optional)</div>'+
+    '<div class="whys" id="sw-why">'+SKIPWHY.map(function(w){return '<button type="button" class="chip">'+esc(w)+'</button>'}).join('')+'</div>'+
+    '<div class="row" style="margin-top:12px"><button class="btn ghost grow" id="sw-cancel" type="button">Cancel</button>'+
+    '<button class="btn grow" id="sw-skip" type="button">Skip today</button></div>';
+  openDlg(h);
+  var why='';
+  [].forEach.call(document.querySelectorAll('#sw-why .chip'),function(b){
+    b.onclick=function(){var on=!b.classList.contains('on');
+      [].forEach.call(document.querySelectorAll('#sw-why .chip'),function(x){x.classList.remove('on')});
+      if(on){b.classList.add('on');why=b.textContent}else why=''}});
+  $('#sw-go').onclick=function(){
+    var sc=document.querySelector('input[name="sw-scope"]:checked');
+    if(doSwap(slot,$('#sw-name').value,sc?sc.value:'today'))closeDlg()};
+  $('#sw-name').onkeydown=function(e){if(e.key==='Enter')$('#sw-go').click()};
+  $('#sw-skip').onclick=function(){closeDlg();doSkip(slot,why)};
+  $('#sw-cancel').onclick=closeDlg;
+  if(sw)$('#sw-back').onclick=function(){closeDlg();doSwap(slot,slot.name,'today')}}
 
 /* ---------------- exercise sheet (history + settings) ---------------- */
 function exSheet(it){
@@ -1083,8 +1189,12 @@ function renderHistory(){
       esc([L.progName,L.phaseName,L.home?'At Home':'',L.express?'Express':''].filter(Boolean).join(' · '))+'</div>'));
     L.entries.forEach(function(e){
       var txt=e.sets.map(function(s){return (s.w?s.w+'×':'')+s.r}).join('  ');
-      c.appendChild(el('<div class="hist"><span>'+esc(e.name)+'</span>'+
+      c.appendChild(el('<div class="hist"><span>'+esc(e.name)+
+        (e.was?'<em class="swapnote">instead of '+esc(e.was)+'</em>':'')+'</span>'+
         '<span class="sets-txt">'+esc(txt)+'</span></div>'))});
+    (L.skipped||[]).forEach(function(k){
+      c.appendChild(el('<div class="hist skip"><span>'+esc(k.name)+'</span>'+
+        '<span class="sets-txt">'+(k.after?'stopped after '+k.after:'skipped')+(k.reason?' · '+esc(k.reason.toLowerCase()):'')+'</span></div>'))});
     var del=ce('button','btn sm ghost danger');del.textContent='Delete';
     del.style.marginTop='10px';
     del.onclick=function(){confirmDlg('Delete workout',dstr(L.ts)+' · '+L.dayName+'. This changes future recommendations.','Delete',
