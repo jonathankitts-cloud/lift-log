@@ -170,6 +170,10 @@ table.sets td:last-child,table.sets th:last-child{padding-right:10px;width:44px}
 .ex.skipped .exhead{align-items:center}
 .hist.skip span{color:var(--ink3)}
 .radios{display:grid;gap:8px}
+.ask{padding:12px 0 2px;border-top:1px solid var(--line);margin-top:12px}
+.askname{font-weight:640;margin-bottom:8px}
+.ask .chip{white-space:normal;text-align:left}
+.samebox{font-size:13.5px;line-height:1.45;margin:-4px 0 12px;padding:9px 11px;border-radius:10px;background:var(--surface2);border:1px solid var(--line)}
 .radios label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:var(--surface2)}
 .radios input{appearance:auto;-webkit-appearance:radio;width:18px;height:18px;flex:0 0 18px;padding:0;border:0;background:none;margin:2px 0 0;accent-color:var(--accent)}
 .radios b{display:block;font-size:14.5px;font-weight:620}
@@ -517,13 +521,212 @@ function removeHome(P){
 function shape(phases){return phases.map(function(p){return p.days.length}).join('/')}
 
 /* ---------------- history + recommendation ---------------- */
+/* ---------------- same exercise, different names ----------------
+   Weights follow the exercise, not the program. canon() folds the obvious differences
+   (case, plurals, Flys/Flyes, DB/Dumbbell, Pull-Ups/Pullups). S.settings.same links names
+   you confirmed are the same exercise (name -> group anchor); S.settings.diff remembers "different". */
+var ABBR={db:'dumbbell',dbs:'dumbbell',dumbell:'dumbbell',dumbells:'dumbbell',bb:'barbell',kb:'kettlebell',kbs:'kettlebell',
+  bw:'bodyweight',rdl:'romanian deadlift',rdls:'romanian deadlift',sldl:'stiff leg deadlift',ohp:'overhead press',
+  pullup:'pull up',pullups:'pull up',chinup:'chin up',chinups:'chin up',pushup:'push up',pushups:'push up',situp:'sit up',
+  situps:'sit up',stepup:'step up',stepups:'step up',ups:'up',triceps:'tricep',biceps:'bicep',flyes:'fly',flys:'fly',
+  flies:'fly',calves:'calf',abs:'ab'};
+var CANON={};
+function canonT(n){
+  var t=String(n||'').toLowerCase().replace(/&/g,' and ').split(/[^a-z0-9]+/),out=[];
+  for(var i=0;i<t.length;i++){var w=t[i];if(!w||w==='and')continue;
+    if(ABBR.hasOwnProperty(w)){out.push.apply(out,ABBR[w].split(' '));continue}
+    if(w.length>3&&!/(ss|us|is)$/.test(w)){if(/(ss|ch|sh|x)es$/.test(w))w=w.slice(0,-2);else if(/s$/.test(w))w=w.slice(0,-1)}
+    out.push(w)}
+  return out}
+function canon(n){n=String(n||'');var c=CANON[n];if(c===undefined)c=CANON[n]=canonT(n).join('-');return c}
+function grp(c){var m=S.settings.same;return (m&&m.hasOwnProperty(c)&&m[c])||c}
+function pairK(a,b){a=canon(a);b=canon(b);return a<b?a+'|'+b:b+'|'+a}
+function linkSame(a,b){
+  var m=S.settings.same=S.settings.same||{},ga=grp(canon(a)),gb=grp(canon(b));if(ga===gb)return;
+  for(var k in m)if(m.hasOwnProperty(k)&&m[k]===ga)m[k]=gb;
+  m[ga]=gb;
+  if(S.settings.diff)delete S.settings.diff[pairK(a,b)]}
+function unlinkSame(n){   /* take this name out of its group; the others stay linked */
+  var m=S.settings.same;if(!m)return;var c=canon(n),rest=[],k;
+  delete m[c];
+  for(k in m)if(m.hasOwnProperty(k)&&m[k]===c)rest.push(k);
+  if(rest.length){var a=rest[0];delete m[a];for(var i=1;i<rest.length;i++)m[rest[i]]=a}}
+function markDiff(a,b){(S.settings.diff=S.settings.diff||{})[pairK(a,b)]=1}
+function isDiff(a,b){var d=S.settings.diff;return !!(d&&d[pairK(a,b)])}
+function lev(a,b){
+  if(a===b)return 0;var n=b.length,p=[],i,j;for(j=0;j<=n;j++)p[j]=j;
+  for(i=1;i<=a.length;i++){var prev=p[0];p[0]=i;
+    for(j=1;j<=n;j++){var t=p[j];p[j]=Math.min(p[j]+1,p[j-1]+1,prev+(a.charAt(i-1)===b.charAt(j-1)?0:1));prev=t}}
+  return p[n]}
+function simOf(a,b){   /* shared words (a typo of one letter still counts), overlap, one inside the other */
+  var A=canonT(a),B=canonT(b),used={},sh=0;
+  A.forEach(function(x){for(var j=0;j<B.length;j++)if(!used[j]&&(x===B[j]||(x.length>=5&&B[j].length>=5&&lev(x,B[j])<=1))){used[j]=1;sh++;break}});
+  var un=A.length+B.length-sh;
+  return {sh:sh,jac:un?sh/un:0,sub:sh>0&&sh===Math.min(A.length,B.length)}}
+function isClose(a,b){var s=simOf(a,b);return (s.sub&&s.jac>=0.5)||(s.sh>=2&&s.jac>=0.5)||(s.sub&&s.sh>=2)}
+function looksLikeTypo(a,b){var ca=canon(a),cb=canon(b);return simOf(a,b).jac>=0.5||lev(ca,cb)<=Math.max(2,Math.floor(ca.length/4))}
+function knownNames(P){   /* every exercise name you've logged or have in a program; .out = seen outside program P */
+  var seen={},list=[];
+  function add(n,src,logged,out){var c=canon(n);if(!c)return;var o=seen[c];
+    if(!o){o=seen[c]={name:n,c:c,logs:0,src:'',out:false};list.push(o)}
+    if(logged)o.logs++;if(src&&!o.src)o.src=src;if(out)o.out=true}
+  S.logs.forEach(function(L){var mine=P&&L.pid&&String(L.pid).indexOf(P.id+'-')===0;
+    L.entries.forEach(function(e){add(e.name,'',true,!mine)})});
+  S.programs.forEach(function(Q){var mine=P&&Q.id===P.id;
+    allItems(Q).forEach(function(x){add(x.name,mine?'':Q.name,false,!mine)})});
+  return list}
+function linkedNames(n){var c=canon(n),g=grp(c);return knownNames(null).filter(function(o){return o.c!==c&&grp(o.c)===g}).map(function(o){return o.name})}
+function sameAsks(names,P,skip){   /* names with no match outside this program but close to one you know; skip = names being fixed */
+  var sk={};(skip||[]).forEach(function(n){sk[canon(n)]=1});
+  var pool=knownNames(P).filter(function(o){return !sk[o.c]}),out=[],seen={};
+  names.forEach(function(n){var c=canon(n),g=grp(c);if(!c||seen[c])return;seen[c]=1;
+    if(pool.some(function(o){return o.c!==c?grp(o.c)===g:o.out}))return;
+    var opts=pool.filter(function(o){return o.c!==c&&grp(o.c)!==g&&isClose(n,o.name)&&!isDiff(n,o.name)});
+    opts.sort(function(a,b){return ((b.logs>0)-(a.logs>0))||(simOf(n,b.name).jac-simOf(n,a.name).jac)});
+    if(opts.length)out.push({name:n,opts:opts.slice(0,3),all:opts})});
+  return out}
+function askSame(names,P,done,skip){
+  var asks=sameAsks(names,P,skip);if(!asks.length){done();return}
+  openDlg('<div class="ctitle"><h3>Same exercise?</h3></div>'+
+    '<div class="muted" style="margin:6px 0 4px">These look close to exercises you already have. Linking them lets your weights carry over.</div>'+
+    asks.map(function(a,i){return '<div class="ask" data-i="'+i+'"><div class="askname">'+esc(a.name)+'</div><div class="whys">'+
+      a.opts.map(function(o,j){return '<button type="button" class="chip" data-j="'+j+'">'+esc(o.name)+
+        (o.logs?' · logged '+o.logs+'×':o.src?' · '+esc(o.src):'')+'</button>'}).join('')+
+      '<button type="button" class="chip" data-j="-1">Different exercise</button></div></div>'}).join('')+
+    '<button class="btn pri wide" id="sa-go" type="button" style="margin-top:14px">Save</button>'+
+    '<div class="tiny" style="margin-top:8px">Leave one unpicked to decide later. You can unlink from the exercise’s details.</div>');
+  var pick={};
+  [].forEach.call(document.querySelectorAll('#dlg .ask'),function(box){
+    var i=+box.getAttribute('data-i');
+    [].forEach.call(box.querySelectorAll('.chip'),function(b){b.onclick=function(){
+      var on=!b.classList.contains('on');
+      [].forEach.call(box.querySelectorAll('.chip'),function(x){x.classList.remove('on')});
+      if(on){b.classList.add('on');pick[i]=+b.getAttribute('data-j')}else delete pick[i]}})});
+  $('#sa-go').onclick=function(){
+    asks.forEach(function(a,i){if(!pick.hasOwnProperty(i))return;
+      if(pick[i]<0)a.all.forEach(function(o){markDiff(a.name,o.name)});   /* every close name, not just the ones shown */else linkSame(a.name,a.opts[pick[i]].name)});
+    closeDlg();done()}}
+
+/* ---------------- pasted programs: read, write back as text, edit ---------------- */
+var PSPEC=/^(.*?)[\s:,–—-]*\b(\d+)\s*(?:(?:-|–|—|to)\s*(\d+))?\s*(?:sets?)?\s*(?:x|×|\*|by|sets?\s+of|of|sets?)\s*(\d+)\s*(?:(?:-|–|—|to)\s*(\d+))?\s*(sec(?:ond)?s?|s|min(?:ute)?s?|reps?)?\b\.?\s*(.*)$/i;
+function parsePasted(text){   /* -> {days:[{name,items}], bad:[lines with numbers we couldn't read]} */
+  var days=[],cur=null,bad=[];
+  String(text||'').split(/\r?\n/).forEach(function(raw){
+    var ln=raw.replace(/^\s*(?:[-•*·]|\d+[.)])\s+/,'').trim();if(!ln)return;
+    var m=ln.match(PSPEC),name=m?m[1].replace(/[\s:,–—-]+$/,'').trim():'';
+    var sl=m?+m[2]:0,sh=m&&m[3]?+m[3]:sl,rl=m?+m[4]:0,rh=m&&m[5]?+m[5]:rl,u=m?(m[6]||''):'';
+    if(m&&name&&sl>=1&&sl<=20&&rl>=1){
+      var sec=/^s|^sec/i.test(u),min=/^min/i.test(u);
+      if(min){rl*=60;rh*=60;sec=true}
+      if(!sec&&rl>100){bad.push(ln);return}
+      if(!cur){cur={name:'Workout',items:[]};days.push(cur)}
+      cur.items.push({id:uid(),name:name,setsLow:Math.min(sl,sh),setsHigh:Math.max(sl,sh),repLow:Math.min(rl,rh),repHigh:Math.max(rl,rh),
+        mode:sec?'sec':'reps',bw:isBW(name),ss:null,url:null,note:(m[7]||'').replace(/^[(\[]\s*|\s*[)\]]$/g,'').trim()||undefined});
+      return}
+    if(/\d\s*(?:sets?|reps?|x|×|by|sec|min)\b|\b(?:sets?|reps?)\s*\d/i.test(ln)){bad.push(ln);return}
+    cur={name:ln.replace(/:$/,'').trim().slice(0,60),items:[]};days.push(cur)});
+  return {days:days.filter(function(d){return d.items.length}),bad:bad}}
+function badMsg(bad){return 'These lines have numbers but no clear sets × reps: '+bad.map(function(b){return '“'+b+'”'}).join(', ')+'. Write them like Bench Press 3 x 8-12.'}
+function isPasted(P){return !!P&&(P.src==='paste'||(P.phases.length===1&&!hasHome(P)&&!P.phases[0].weeks&&!allItems(P).some(function(x){return x.url})))}
+function progText(P){
+  return P.phases[0].days.map(function(d){return d.name+'\n'+d.items.map(function(it){
+    var s=it.setsLow===it.setsHigh?it.setsLow:it.setsLow+'-'+it.setsHigh,r=it.repLow===it.repHigh?it.repLow:it.repLow+'-'+it.repHigh;
+    return it.name+' '+s+' x '+r+(it.mode==='sec'?' sec':'')+(it.note?' '+it.note:'')}).join('\n')}).join('\n\n')}
+function namesOf(days){var n=[];days.forEach(function(d){d.items.forEach(function(it){n.push(it.name)})});return n}
+function planEdit(P,days){   /* keep ids for days and exercises that stayed, so a workout in progress carries on */
+  var ph=P.phases[0],old=ph.days,usedD={},renames=[],out=[];
+  days.forEach(function(nd,i){
+    var od=-1,j;
+    for(j=0;j<old.length;j++)if(!usedD[j]&&key(old[j].name)===key(nd.name)){od=j;break}
+    if(od<0&&i<old.length&&!usedD[i]&&!days.some(function(x){return key(x.name)===key(old[i].name)}))od=i;   /* renamed day */
+    if(od>=0)usedD[od]=1;
+    var d={id:od>=0?old[od].id:ph.id+'-d'+uid(),name:nd.name,items:[]},oi=od>=0?old[od].items:[],usedI={};
+    nd.items.forEach(function(it,k){
+      var m=-1;
+      for(j=0;j<oi.length;j++)if(!usedI[j]&&canon(oi[j].name)===canon(it.name)){m=j;break}
+      if(m<0&&k<oi.length&&!usedI[k]&&!nd.items.some(function(x){return canon(x.name)===canon(oi[k].name)}))m=k;   /* renamed in place */
+      if(m>=0){usedI[m]=1;var o=oi[m];it.id=o.id;
+        if(canon(o.name)===canon(it.name)){if(o.url)it.url=o.url}
+        else if(looksLikeTypo(o.name,it.name))renames.push([o.name,it.name])}
+      d.items.push(it)});
+    out.push(d)});
+  return {days:out,renames:renames}}
+function renameEverywhere(old,nw,P){   /* a fixed typo takes its logged workouts with it */
+  var co=canon(old),cn=canon(nw),id;
+  if(S.active&&S.active.progId===P.id)for(id in S.active.log)if(S.active.log.hasOwnProperty(id))
+    (S.active.log[id]||[]).forEach(function(r){if(r.n&&canon(r.n)===co)r.n=nw;if(r.o&&canon(r.o)===co)r.o=nw});
+  if(S.programs.some(function(Q){return Q.id!==P.id&&allItems(Q).some(function(x){return canon(x.name)===co})}))return;   /* still used elsewhere */
+  S.logs.forEach(function(L){
+    L.entries.forEach(function(e){if(canon(e.key)===co){e.name=nw;e.key=key(nw)}if(e.was&&canon(e.was)===co)e.was=nw});
+    (L.skipped||[]).forEach(function(k){if(canon(k.name)===co)k.name=nw})});
+  ['rest','inc','role'].forEach(function(mk){var o=S.settings[mk];
+    if(o&&o[key(old)]!=null&&o[key(nw)]==null){o[key(nw)]=o[key(old)];delete o[key(old)]}});
+  var sm=S.settings.same;if(sm&&sm.hasOwnProperty(co)){if(!sm.hasOwnProperty(cn))sm[cn]=sm[co];delete sm[co]}}
+function loggedDropped(P,plan){   /* exercises with sets logged in the open workout that the edit would remove */
+  if(!S.active||S.active.progId!==P.id)return [];
+  var keep={},d=sessionDay(),out=[];
+  plan.days.forEach(function(x){x.items.forEach(function(it){keep[it.id]=1})});
+  (d?d.items:[]).forEach(function(it){
+    if(!keep[it.id]&&(S.active.log[it.id]||[]).some(function(r){return r.done}))out.push(asDone(it).name)});
+  return out}
+function applyEdit(P,plan,name){
+  var ph=P.phases[0];
+  plan.renames.forEach(function(r){renameEverywhere(r[0],r[1],P)});
+  ph.days=plan.days;if(name)P.name=name.slice(0,60);P.src='paste';
+  if(S.activeId===P.id&&!ph.days.some(function(d){return d.id===S.cur.dayId}))S.cur={phaseId:ph.id,dayId:ph.days[0].id};
+  save();rerender();
+  toast('Saved'+(plan.renames.length?'. Logged workouts follow the new name'+(plan.renames.length>1?'s':''):''))}
+function editProgramDlg(P){
+  openDlg('<div class="ctitle"><h3>Edit program</h3><button class="btn sm ghost" id="pe-x" type="button">Cancel</button></div>'+
+    '<label class="f" style="margin-top:10px"><span>Name</span><input id="pe-name"></label>'+
+    '<label class="f"><span>Days and exercises</span><textarea id="pe-text" rows="12" autocapitalize="sentences"></textarea></label>'+
+    '<div class="tiny">One exercise per line, like <b>Bench Press 3 x 8-12</b> or <b>3 sets of 12</b>. A line without sets and reps starts a new day.</div>'+
+    '<div class="card warncard" id="pe-warn" style="display:none;margin:12px 0 0;padding:10px 12px;font-size:13.5px"></div>'+
+    '<button class="btn pri wide" id="pe-save" type="button" style="margin-top:12px">Save</button>');
+  $('#pe-name').value=P.name;$('#pe-text').value=progText(P);
+  var forced=false;
+  function warn(t){var w=$('#pe-warn');w.textContent=t;w.style.display='block'}
+  $('#pe-x').onclick=closeDlg;
+  $('#pe-text').oninput=function(){forced=false;$('#pe-warn').style.display='none';$('#pe-save').textContent='Save'};
+  $('#pe-save').onclick=function(){
+    var r=parsePasted($('#pe-text').value),nm=$('#pe-name').value.trim();
+    if(!r.days.length){warn('Nothing to save yet. Add at least one exercise, like Bench Press 3 x 8-12.');return}
+    if(r.bad.length&&!forced){forced=true;warn(badMsg(r.bad));$('#pe-save').textContent='Save without them';return}
+    var plan=planEdit(P,r.days);
+    if(S.active&&S.active.progId===P.id&&!plan.days.some(function(d){return d.id===S.active.did})){
+      warn('You’re in the middle of '+((sessionDay()||{}).name||'a workout')+'. Keep that day, or finish the workout first.');return}
+    var lost=loggedDropped(P,plan);
+    if(lost.length){warn(lost.join(', ')+(lost.length>1?' have':' has')+' sets logged in your workout. Keep '+(lost.length>1?'them':'it')+', or finish the workout first.');return}
+    closeDlg();
+    askSame(namesOf(plan.days),P,function(){applyEdit(P,plan,nm)},plan.renames.map(function(r){return r[0]}))}}
+function addPasted(text,name,after){
+  var r=parsePasted(text);
+  if(!r.days.length){toast('Nothing recognized. Try lines like Bench Press 3 x 8-12');return}
+  function go(){askSame(namesOf(r.days),null,function(){
+    addProgram({name:name||'Pasted program',src:'paste',phases:[{name:'Program',weeks:'',note:'',rest:90,freq:'',days:r.days}]},'Pasted program');
+    if(after)after()})}
+  if(!r.bad.length){go();return}
+  openDlg('<div class="ctitle"><h3>Some lines weren’t read</h3></div><div class="muted" style="margin:6px 0 14px">'+esc(badMsg(r.bad))+'</div>'+
+    '<div class="row"><button class="btn ghost grow" id="pb-fix" type="button">Fix them</button>'+
+    '<button class="btn grow" id="pb-go" type="button">Add without them</button></div>');
+  $('#pb-fix').onclick=closeDlg;$('#pb-go').onclick=function(){closeDlg();go()}}
+function deleteProgram(P){
+  if(S.active&&S.active.progId===P.id){toast('Finish or discard this workout first');return}
+  confirmDlg('Delete '+P.name+'?','The program is deleted. Every workout you logged stays in History and keeps guiding your weights.','Delete',function(){
+    S.programs=S.programs.filter(function(x){return x.id!==P.id});
+    if(S.activeId===P.id){
+      S.activeId=S.programs.length?S.programs[0].id:null;
+      var np=prog();
+      S.cur=np?{phaseId:np.phases[0].id,dayId:np.phases[0].days[0].id}:{phaseId:null,dayId:null}}
+    save();renderProgram();renderToday();toast(P.name+' deleted')})}
+
 function historyFor(k){
-  var out=[];
+  var out=[],g=grp(canon(k));
   for(var i=0;i<S.logs.length;i++){var L=S.logs[i];
     for(var j=0;j<L.entries.length;j++){var e=L.entries[j];
-      if(e.key===k){var sets=e.sets.filter(function(s){return s.r>0});
+      if(grp(canon(e.key))===g){var sets=e.sets.filter(function(s){return s.r>0});
         if(sets.length)out.push({ts:L.ts,phaseName:L.phaseName,repLow:e.repLow,repHigh:e.repHigh,
-          mode:e.mode,bw:e.bw,sets:sets})}}}
+          mode:e.mode,bw:e.bw,sets:sets,name:e.name})}}}
   out.sort(function(a,b){return b.ts-a.ts});
   return out}
 
@@ -1000,6 +1203,8 @@ function exSheet(it){
     (it.setsLow===it.setsHigh?it.setsLow:it.setsLow+'–'+it.setsHigh)+' × '+
     (it.repLow===it.repHigh?it.repLow:it.repLow+'–'+it.repHigh)+
     unitTxt(it)+'</div>'+
+    (function(){var ln=linkedNames(it.name);return ln.length?'<div class="samebox">Shares weights with '+ln.map(function(n){return '<b>'+esc(n)+'</b>'}).join(', ')+
+      '. <button class="linkbtn" id="x-unlink" type="button">Keep separate</button></div>':''})()+
     '<div class="g2"><label class="f"><span>Rest (sec)</span>'+
     '<input type="number" id="x-rest" value="'+restFor(it)+'"></label>'+
     '<label class="f"><span>Weight step ('+esc(u)+')</span>'+
@@ -1014,10 +1219,11 @@ function exSheet(it){
     H.slice(0,14).forEach(function(s){
       var txt=s.sets.map(function(x){return (x.w?x.w+'×':'')+x.r}).join('  ');
       h+='<div class="hist"><span>'+dstr(s.ts)+' <span class="tiny">'+esc(s.phaseName)+
-         ' · '+s.repLow+'–'+s.repHigh+'</span></span><span class="sets-txt">'+esc(txt)+'</span></div>'});
+         ' · '+s.repLow+'–'+s.repHigh+(s.name&&canon(s.name)!==canon(it.name)?' · as '+esc(s.name):'')+'</span></span><span class="sets-txt">'+esc(txt)+'</span></div>'});
     h+='</div>'}
   openDlg(h);
   $('#x-close').onclick=closeDlg;
+  if($('#x-unlink'))$('#x-unlink').onclick=function(){unlinkSame(it.name);save();rerender();exSheet(it);toast('Kept separate')};
   $('#x-rest').onchange=function(){var n=parseInt(this.value,10);
     if(n>0){S.settings.rest[key(it.name)]=n;save();renderToday()}};
   $('#x-inc').onchange=function(){var n=parseFloat(this.value);
@@ -1060,7 +1266,7 @@ function renderProgram(){
       row.appendChild(el('<div class="grow"><div class="pname">'+esc(P.name)+
         (on?' <span class="pill up">Current</span>':'')+'</div>'+
         '<div class="tiny">'+P.phases.length+' phase'+(P.phases.length===1?'':'s')+
-        ' · '+dy+' days · '+ex+' exercises'+(hasHome(P)?' · At Home version'+(P.atHome?' (on)':''):'')+'</div></div>'));
+        ' · '+dy+' day'+(dy===1?'':'s')+' · '+ex+' exercise'+(ex===1?'':'s')+(hasHome(P)?' · At Home version'+(P.atHome?' (on)':''):'')+'</div></div>'));
       var pick=ce('button','btn sm');pick.textContent=on?'In use':'Use';
       pick.disabled=!!on;
       pick.onclick=function(){useProgram(P.id)};
@@ -1076,12 +1282,16 @@ function renderProgram(){
     mc.appendChild(el('<div class="ctitle"><h3>'+esc(pr.name)+'</h3><span class="tiny">'+(pr.atHome?'At Home':'Gym')+'</span></div>'));
     mc.appendChild(el('<div class="tiny" style="margin:4px 0 10px">Express keeps the main lifts and lists accessories as optional. Accessories rest at most 2 min; main lifts keep the full rest.</div>'));
     mc.appendChild(modeToggles(pr));
-    if(!hasHome(pr)){
+    if(!hasHome(pr)&&!isPasted(pr)){
       mc.appendChild(el('<div class="muted" style="margin:2px 0 10px">Have the At Home version of this program? Add its PDF to switch between gym and home with one tap.</div>'));
       var ah=ce('button','btn wide');ah.textContent='Add At Home version';
       ah.onclick=function(){pickPdf({homeFor:pr.id})};mc.appendChild(ah)}
-    else mc.appendChild(el('<div class="tiny">At Home version added'+(pr.homeAt?' '+dstr(pr.homeAt):'')+
+    else if(hasHome(pr))mc.appendChild(el('<div class="tiny">At Home version added'+(pr.homeAt?' '+dstr(pr.homeAt):'')+
       '. Replace or remove it from the ··· menu.</div>'));
+    var ar=ce('div','row');ar.style.marginTop='12px';
+    if(isPasted(pr)){var eb=ce('button','btn grow');eb.id='p-editbtn';eb.textContent='Edit program';eb.onclick=function(){editProgramDlg(pr)};ar.appendChild(eb)}
+    var dbt=ce('button','btn ghost grow danger');dbt.id='p-delbtn';dbt.textContent='Delete program';dbt.onclick=function(){deleteProgram(pr)};ar.appendChild(dbt);
+    mc.appendChild(ar);
     v.appendChild(mc);
     var psw=progSwaps(pr);
     if(psw.length){
@@ -1128,18 +1338,15 @@ function renderProgram(){
   /* paste */
   var pc=ce('div','card flat');
   pc.appendChild(el('<div class="ctitle"><h3>Paste a program</h3></div>'));
-  pc.appendChild(el('<div class="muted" style="margin:4px 0 10px">One exercise per line, e.g. <span class="tiny">Barbell Squats 3 x 8-12</span>. A line without sets and reps becomes a day heading.</div>'));
-  var ta=ce('textarea');ta.rows=6;
+  pc.appendChild(el('<div class="muted" style="margin:4px 0 10px">One exercise per line, e.g. <span class="tiny">Barbell Squats 3 x 8-12</span> or <span class="tiny">3 sets of 12</span>. A line without sets and reps starts a new day.</div>'));
+  var pn=ce('input');pn.id='pp-name';pn.placeholder='Program name (optional)';pn.style.marginBottom='8px';pc.appendChild(pn);
+  var ta=ce('textarea');ta.rows=6;ta.id='pp-text';
   ta.placeholder='Day 1\nBarbell Squats 3 x 8-12\nBarbell Bench Press 3 x 8-12\n\nDay 2\nBarbell Deadlifts 3 x 4-8';
   pc.appendChild(ta);
   var bp=ce('button','btn wide');bp.textContent='Add as a program';
   bp.style.marginTop='10px';
-  bp.onclick=function(){
-    var res=MP.parse(ta.value.split(/\r?\n/));
-    var n=0;res.phases.forEach(function(ph){ph.days.forEach(function(d){n+=d.items.length})});
-    if(!n){toast('Nothing recognized');return}
-    ta.value='';
-    addProgram({name:'Pasted program',phases:res.phases},'Pasted program')};
+  bp.id='pp-add';
+  bp.onclick=function(){addPasted(ta.value,pn.value.trim(),function(){ta.value='';pn.value=''})};
   pc.appendChild(bp);
   v.appendChild(pc);
 }
@@ -1159,6 +1366,7 @@ function addProgram(src,fallbackName){
   var id='prog'+uid();
   var P={id:id,name:(src.name||fallbackName||'Program').slice(0,60),
     phases:src.phases||[],importedAt:Date.now()};
+  if(src.src)P.src=src.src;
   P.phases.forEach(function(ph,pi){
     ph.id=id+'-p'+(pi+1);
     ph.days.forEach(function(d,di){
@@ -1194,8 +1402,9 @@ function programSheet(P){
     (P.importedAt?' · added '+dstr(P.importedAt):'')+'</div>'+
     (hasHome(P)?'<div class="row" style="margin-bottom:10px"><button class="btn grow" id="p-hrep">Replace At Home version</button>'+
       '<button class="btn ghost grow danger" id="p-hdel">Remove At Home</button></div>':
-      '<button class="btn wide" id="p-hadd" style="margin-bottom:10px">Add At Home version</button>')+
-    '<button class="btn wide danger" id="p-del">Remove this program</button>'+
+      (isPasted(P)?'':'<button class="btn wide" id="p-hadd" style="margin-bottom:10px">Add At Home version</button>'))+
+    (isPasted(P)?'<button class="btn wide" id="p-edit" style="margin-bottom:10px">Edit program</button>':'')+
+    '<button class="btn wide danger" id="p-del">Delete this program</button>'+
     '<div class="tiny" style="margin-top:8px">Your logged workouts stay. Weight recommendations follow the exercise name, so they carry over to any program with the same lift.</div>');
   $('#p-close').onclick=closeDlg;
   function homeBusy(){if(S.active&&S.active.progId===P.id){toast('Finish or discard this workout first');return true}return false}
@@ -1206,17 +1415,8 @@ function programSheet(P){
   $('#p-name').onchange=function(){
     var n=this.value.trim().slice(0,60);
     if(n){P.name=n;save();renderProgram()}};
-  $('#p-del').onclick=function(){
-    closeDlg();
-    confirmDlg('Remove '+P.name,'The program is removed. Every workout you logged is kept.','Remove',
-      function(){
-        S.programs=S.programs.filter(function(x){return x.id!==P.id});
-        if(S.active&&S.active.progId===P.id)S.active=null;
-        if(S.activeId===P.id){
-          S.activeId=S.programs.length?S.programs[0].id:null;
-          var np=prog();
-          S.cur=np?{phaseId:np.phases[0].id,dayId:np.phases[0].days[0].id}:{phaseId:null,dayId:null}}
-        save();renderProgram();renderToday()})}}
+  $('#p-del').onclick=function(){closeDlg();deleteProgram(P)};
+  if($('#p-edit'))$('#p-edit').onclick=function(){closeDlg();editProgramDlg(P)}}
 
 /* ---------------- render: History ---------------- */
 function renderHistory(){
