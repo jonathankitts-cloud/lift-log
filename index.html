@@ -117,6 +117,9 @@ a.btn.vid{padding:7px 9px;min-height:36px;flex:0 0 auto;color:var(--blue)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
 .card.flat{background:transparent;border-style:dashed}
 .ctitle{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.ctr{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.donechk{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--accent);color:var(--accent-ink);flex:0 0 26px}
+.card.donewk{border-color:var(--accent)}
 .ctitle h3{font-size:16.5px}
 .muted{color:var(--ink2);font-size:13.5px}
 .tiny{color:var(--ink3);font-size:12px}
@@ -985,15 +988,19 @@ function renderToday(){
   v.appendChild(el('<div class="tiny" style="margin:-2px 0 12px">'+sub.join(' · ')+'</div>'));
   v.appendChild(modeToggles(pr));
 
-  var dgrid=ce('div','grid');
+  var dgrid=ce('div','grid'),wk=weekStart();
   p.days.forEach(function(d){
     var lastLog=null;
     for(var i=S.logs.length-1;i>=0;i--)if(S.logs[i].did===d.id){lastLog=S.logs[i];break}
-    var c=ce('div','card');
+    var doneWk=!!lastLog&&lastLog.ts>=wk;
+    var c=ce('div','card'+(doneWk?' donewk':''));
     var est=estimate(d,p,pr.express);
     var mains=pr.express?d.items.filter(function(x){return roleOf(x)==='main'}):d.items;
     c.appendChild(el('<div class="ctitle"><h3>'+esc(d.name)+'</h3>'+
-      '<span class="tiny">'+(pr.express?mains.length+' main · ':'')+d.items.length+' exercises</span></div>'));
+      '<span class="ctr"><span class="tiny">'+(pr.express?mains.length+' main · ':'')+d.items.length+' exercises</span>'+
+      (doneWk?'<span class="donechk" role="img" aria-label="Done this week" title="Done this week">'+
+        '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>':'')+
+      '</span></div>'));
     c.appendChild(el('<div class="muted" style="margin-bottom:10px">'+
       (lastLog?('Last done '+dstr(lastLog.ts)):'Not logged yet')+
       ' · <span class="est">'+(pr.express?'Express ≈'+est.req+' min'+(est.opt?' + '+est.opt+' optional':''):'≈'+est.req+' min')+
@@ -1009,6 +1016,8 @@ function renderToday(){
 }
 
 function el(h){var t=ce('div');t.innerHTML=h;return t.firstChild}
+function weekStart(){   /* this week's Monday, 12:00 am on the phone's clock: checks clear when Sunday ends */
+  var d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.getTime()}
 
 function unitTxt(it){                 /* " reps each leg", " sec each side", " total steps" */
   var n=it.note||'';
