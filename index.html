@@ -94,7 +94,7 @@ html[data-theme="light"] .timer{box-shadow:0 10px 30px rgba(60,40,110,.16)}
 .prow.on .pname{color:var(--accent-text)}
 .pname{font-size:15px;font-weight:600;letter-spacing:-.01em}
 a.btn{text-decoration:none}
-a.btn.vid{padding:7px 9px;min-height:36px;flex:0 0 auto;color:var(--blue)}
+a.btn.vid,button.btn.vid{padding:7px 9px;min-height:36px;flex:0 0 auto;color:var(--blue)}
 
 /* unfolded / tablet: use the width instead of a lone centre column */
 @media (min-width:760px){
@@ -173,6 +173,8 @@ table.sets td:last-child,table.sets th:last-child{padding-right:10px;width:44px}
 .ex.skipped .exhead{align-items:center}
 .hist.skip span{color:var(--ink3)}
 .radios{display:grid;gap:8px}
+.vid.vidadd{opacity:.55;position:relative;color:var(--ink2)}
+.vid.vidadd .vplus{position:absolute;right:3px;top:0;font-size:12px;font-weight:800;line-height:1}
 .ask{padding:12px 0 2px;border-top:1px solid var(--line);margin-top:12px}
 .askname{font-weight:640;margin-bottom:8px}
 .ask .chip{white-space:normal;text-align:left}
@@ -1041,7 +1043,7 @@ function exCard(slot){
   hl.style.cursor='pointer';
   hl.onclick=function(){exSheet(it)};
   head.appendChild(hl);
-  if(vidOk(it.url))head.appendChild(vidLink(it.url));
+  var vf=videoFor(it);head.appendChild(vf?vidLink(vf.url):addVidBtn(it));
   head.appendChild(el('<span class="pill '+rec.tag+'">'+esc(tagName)+'</span>'));
   c.appendChild(head);
 
@@ -1223,8 +1225,7 @@ function exSheet(it){
   var H=historyFor(key(it.name)),u=S.settings.unit;
   var h='<div class="ctitle"><h3>'+esc(it.name)+'</h3>'+
     '<button class="btn sm ghost" id="x-close">Close</button></div>'+
-    (vidOk(it.url)?'<a class="btn wide" style="margin:4px 0 12px" href="'+esc(it.url)+
-      '" target="_blank" rel="noopener noreferrer">Watch the exercise video</a>':'')+
+    vidBlock(it)+
     '<div class="muted" style="margin-bottom:12px">'+
     (it.setsLow===it.setsHigh?it.setsLow:it.setsLow+'–'+it.setsHigh)+' × '+
     (it.repLow===it.repHigh?it.repLow:it.repLow+'–'+it.repHigh)+
@@ -1249,6 +1250,7 @@ function exSheet(it){
     h+='</div>'}
   openDlg(h);
   $('#x-close').onclick=closeDlg;
+  if($('#x-vadd'))$('#x-vadd').onclick=function(){videoDlg(it,function(){exSheet(it)})};
   if($('#x-unlink'))$('#x-unlink').onclick=function(){unlinkSame(it.name);save();rerender();exSheet(it);toast('Kept separate')};
   $('#x-rest').onchange=function(){var n=parseInt(this.value,10);
     if(n>0){S.settings.rest[key(it.name)]=n;save();renderToday()}};
@@ -1355,7 +1357,7 @@ function renderProgram(){
         if(pr.express&&roleOf(it)==='acc')nm.appendChild(el('<span class="opttag">optional</span>'));
         nm.style.cursor='pointer';nm.onclick=function(){exSheet(it)};
         r.appendChild(nm);
-        if(vidOk(it.url))r.appendChild(vidLink(it.url,'sm'));
+        var pv=videoFor(it);if(pv)r.appendChild(vidLink(pv.url,'sm'));
         r.appendChild(el('<span class="sets-txt">'+st+' \u00d7 '+rp+(it.mode==='sec'?'s':'')+'</span>'));
         c2.appendChild(r)});
       grid.appendChild(c2)});
@@ -1379,6 +1381,60 @@ function renderProgram(){
 
 /* a video link opens outside the page, so it has to be a real anchor */
 function vidOk(u){return typeof u==='string'&&/^https:\/\//i.test(u)}
+/* ---------------- exercise videos ----------------
+   An exercise's video, in order: a link you saved for it; its own link from an official PDF;
+   the link another of your programs has for the same exercise (same matching as weights).
+   Links live only in your data on this phone and your backups, never in the app's public code. */
+function videoFor(it){
+  if(!it)return null;
+  var g=grp(canon(it.name)),m=S.settings.video;
+  if(m&&vidOk(m[g]))return {url:m[g],src:'mine'};
+  if(vidOk(it.url))return {url:it.url,src:'own'};
+  for(var i=0;i<S.programs.length;i++){var P=S.programs[i],xs=allItems(P);
+    for(var j=0;j<xs.length;j++){var x=xs[j];
+      if(vidOk(x.url)&&grp(canon(x.name))===g)return {url:x.url,src:'prog',from:P.name,as:x.name}}}
+  return null}
+function pickUrl(t){var m=String(t||'').match(/https:\/\/[^\s<>"']+/i);return m?m[0].replace(/[).,;]+$/,''):''}
+function addVidBtn(it){
+  var b=ce('button','btn ghost vid vidadd');b.type='button';
+  b.title='Add a video link';b.setAttribute('aria-label','Add a video link for '+it.name);
+  b.innerHTML=vidLink('https://x').innerHTML+'<span class="vplus">+</span>';
+  b.onclick=function(e){e.stopPropagation();videoDlg(it)};
+  return b}
+function vidBlock(it){
+  var v=videoFor(it);
+  if(!v)return '<button class="btn wide ghost" id="x-vadd" type="button" style="margin:4px 0 12px">Add a video link</button>';
+  return '<a class="btn wide" style="margin:4px 0 6px" href="'+esc(v.url)+'" target="_blank" rel="noopener noreferrer">Watch the exercise video</a>'+
+    '<div class="tiny" style="margin:0 0 12px">'+
+    (v.src==='mine'?'Your saved link':v.src==='own'?'From the program PDF':
+      'From '+esc(v.from)+(canon(v.as)!==canon(it.name)?' ('+esc(v.as)+')':''))+
+    ' · <button class="linkbtn" id="x-vadd" type="button">'+(v.src==='mine'?'Change link':'Use a different video')+'</button></div>'}
+function videoDlg(it,back){
+  var g=grp(canon(it.name)),cur=(S.settings.video||{})[g]||'';
+  openDlg('<div class="ctitle"><h3>Video for '+esc(it.name)+'</h3></div>'+
+    '<div class="muted" style="margin:6px 0 12px">Open the lesson on the Mind Pump site or in Kajabi, copy its link, and paste it here. '+
+    'It’s used for this exercise in every program, and stays on this phone.</div>'+
+    '<label class="f"><span>Video link</span><input id="v-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" placeholder="https://…"></label>'+
+    '<div class="row" style="gap:8px"><button class="btn sm ghost" id="v-paste" type="button">Paste</button>'+
+    (cur?'<button class="btn sm ghost danger" id="v-del" type="button">Remove my link</button>':'')+'</div>'+
+    '<div class="card warncard" id="v-warn" style="display:none;margin:12px 0 0;padding:10px 12px;font-size:13.5px"></div>'+
+    '<div class="row" style="margin-top:14px"><button class="btn ghost grow" id="v-no" type="button">Cancel</button>'+
+    '<button class="btn pri grow" id="v-yes" type="button">Save</button></div>');
+  $('#v-url').value=cur;
+  function warn(t){var w=$('#v-warn');w.textContent=t;w.style.display='block'}
+  function clear(){$('#v-warn').style.display='none'}
+  $('#v-url').oninput=clear;
+  function done(msg){save();closeDlg();toast(msg);rerender();if(back)back()}
+  $('#v-no').onclick=function(){closeDlg();if(back)back()};
+  $('#v-paste').onclick=function(){
+    if(!(navigator.clipboard&&navigator.clipboard.readText)){warn('Press and hold the box and choose Paste.');return}
+    navigator.clipboard.readText().then(function(t){var u=pickUrl(t);$('#v-url').value=u||String(t||'').trim();if(u)clear();else warn('That isn’t a link. Copy the lesson’s link and try again.')},
+      function(){warn('Couldn’t read the clipboard. Press and hold the box and choose Paste.')})};
+  $('#v-yes').onclick=function(){
+    var u=pickUrl($('#v-url').value);
+    if(!u){warn('That doesn’t look like a link. It should start with https://');return}
+    (S.settings.video=S.settings.video||{})[g]=u;done('Video saved')};
+  if(cur)$('#v-del').onclick=function(){delete S.settings.video[g];done('Your link removed')}}
 function vidLink(u,sz){
   var a=document.createElement('a');
   a.className='btn ghost '+(sz==='sm'?'sm ':'')+'vid';
