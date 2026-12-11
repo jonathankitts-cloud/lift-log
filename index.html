@@ -451,6 +451,7 @@ var ACC_REST_CAP=120;
 function restIn(it,p){
   var k=key(it.name);
   if(S.settings.rest[k]!=null)return S.settings.rest[k];
+  if(it.rest)return it.rest;                                   /* the program gave this exercise its own rest */
   var r=p?p.rest:90;
   return roleOf(it)==='acc'?Math.min(r,ACC_REST_CAP):r}        /* main lifts keep the full phase rest */
 function phaseOfItem(it){
@@ -621,7 +622,9 @@ function parsePasted(text){   /* -> {days:[{name,items}], bad:[lines with number
       if(!sec&&rl>100){bad.push(ln);return}
       if(!cur){cur={name:'Workout',items:[]};days.push(cur)}
       cur.items.push({id:uid(),name:name,setsLow:Math.min(sl,sh),setsHigh:Math.max(sl,sh),repLow:Math.min(rl,rh),repHigh:Math.max(rl,rh),
-        mode:sec?'sec':'reps',bw:isBW(name),ss:null,url:null,note:(m[7]||'').replace(/^[(\[]\s*|\s*[)\]]$/g,'').trim()||undefined});
+        mode:sec?'sec':'reps',bw:isBW(name),ss:null,url:null,note:undefined});
+      var tl=(m[7]||'').trim(),rs=MP.restOf(tl);if(rs){cur.items[cur.items.length-1].rest=rs.sec;tl=rs.left}
+      cur.items[cur.items.length-1].note=tl.replace(/^[(\[]\s*|\s*[)\]]$/g,'').trim()||undefined;
       return}
     if(/\d\s*(?:sets?|reps?|x|×|by|sec|min)\b|\b(?:sets?|reps?)\s*\d/i.test(ln)){bad.push(ln);return}
     cur={name:ln.replace(/:$/,'').trim().slice(0,60),items:[]};days.push(cur)});
@@ -631,7 +634,7 @@ function isPasted(P){return !!P&&(P.src==='paste'||(P.phases.length===1&&!hasHom
 function progText(P){
   return P.phases[0].days.map(function(d){return d.name+'\n'+d.items.map(function(it){
     var s=it.setsLow===it.setsHigh?it.setsLow:it.setsLow+'-'+it.setsHigh,r=it.repLow===it.repHigh?it.repLow:it.repLow+'-'+it.repHigh;
-    return it.name+' '+s+' x '+r+(it.mode==='sec'?' sec':'')+(it.note?' '+it.note:'')}).join('\n')}).join('\n\n')}
+    return it.name+' '+s+' x '+r+(it.mode==='sec'?' sec':'')+(it.rest?' rest '+it.rest+'s':'')+(it.note?' '+it.note:'')}).join('\n')}).join('\n\n')}
 function namesOf(days){var n=[];days.forEach(function(d){d.items.forEach(function(it){n.push(it.name)})});return n}
 function planEdit(P,days){   /* keep ids for days and exercises that stayed, so a workout in progress carries on */
   var ph=P.phases[0],old=ph.days,usedD={},renames=[],out=[];
@@ -1748,6 +1751,13 @@ function workoutHeader(L){
   return null}
 var PTITLE=/^(pre[\s-]*phase|phase\s+[ivx\d]+)$/i;
 
+function restOf(t){   /* "Rest 60s", "rest: 2 min", "90 sec rest" -> {sec, left} */
+  var m=String(t||'').match(/(^|[\s·•|,;(])rest\s*:?\s*(\d+)\s*(s|secs?|seconds?|m|mins?|minutes?)\b\)?|(^|[\s·•|,;(])(\d+)\s*(s|secs?|seconds?|mins?|minutes?)\s+rest\b\)?/i);
+  if(!m)return null;
+  var n=parseInt(m[2]||m[5],10),u=m[3]||m[6],sec=/^m/i.test(u)?n*60:n;
+  if(!(sec>=5&&sec<=900))return null;
+  var left=(t.slice(0,m.index)+(m[1]||m[4]||' ')+t.slice(m.index+m[0].length)).replace(/^[\s·•|,;:\-–—]+|[\s·•|,;:\-–—]+$/g,'').replace(/\s+/g,' ');
+  return {sec:sec,left:left}}
 function repair(lines){
   /* pair an orphan "3 x 12-15" with the name on the next (or previous) line */
   var out=[],i=0;
@@ -1847,14 +1857,16 @@ function parse(rawLines){
     if(!nm||!/[a-z]{3}/i.test(nm)||PTITLE.test(nm)){skipped.push(rest);continue}
     if(!day){if(wMode){skipped.push(rest);continue}newDay(null)}
     var tail=rest.slice(sm.index+sm[0].length).replace(/^[\s,]+|\s+$/g,'');
+    var rs=restOf(tail);if(rs)tail=rs.left;   /* "Rest 60s" on the exercise's own row */
     if(/^\([^()]*\)$/.test(tail))tail=tail.slice(1,-1).trim();
-    var note=/^(each|per|total|alternating|steps?)\b[a-z0-9\s()]{0,34}$/i.test(tail)?tail.toLowerCase().replace(/\s+/g,' '):'';
+    var note=/^(each|per|total|alternating|steps?)\b[a-z0-9\s()]{0,34}$/i.test(tail)?tail.toLowerCase().replace(/\s+/g,' '):
+      (rs&&tail&&tail.length<=60?tail:'');   /* a row with its own rest is a laid-out table: the rest of it is a note */
     var sl=parseInt(sm[1],10),sh=sm[2]?parseInt(sm[2],10):sl;
     var rl=parseInt(sm[3],10),rh=sm[4]?parseInt(sm[4],10):rl;
     if(!(sl>0&&sl<30)||!(rl>0&&rl<400)){skipped.push(rest);continue}
     day.items.push({name:nm,setsLow:sl,setsHigh:Math.max(sl,sh),repLow:rl,repHigh:Math.max(rl,rh),
       mode:/sec/i.test(sm[5]||'')?'sec':'reps',bw:bw(nm),ss:pref||(ssLeft>0?ss:null),url:LO.url||null,
-      note:note||undefined});
+      note:note||undefined,rest:rs?rs.sec:undefined});
     if(ssLeft>0&&--ssLeft===0)ss=null}
 
   phases.forEach(function(p){p.days=p.days.filter(function(d){return d.items.length});
@@ -1864,7 +1876,7 @@ function parse(rawLines){
   else if(rests&&rests.length)warnings.push('Rest periods not matched to phases — defaulting to 90s.');
   return {phases:phases,warnings:warnings,skipped:skipped,trigSkipped:trigSeen}}
 
-return {parse:parse,SPEC:SPEC,degarble:degarble};
+return {parse:parse,SPEC:SPEC,degarble:degarble,restOf:restOf};
 }
 
 /* ---------------- PDF import ---------------- */
