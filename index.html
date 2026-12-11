@@ -1567,8 +1567,7 @@ function copySheet(json){
     else toast('Select the text and copy it')}}
 
 function importData(){
-  var i=ce('input');i.type='file';i.accept='.json,application/json';
-  i.onchange=function(){var f=i.files&&i.files[0];if(!f)return;
+  pickFile('.json,application/json',function(f){
     var fr=new FileReader();
     fr.onerror=function(){toast('Could not open that file')};
     fr.onload=function(){
@@ -1581,8 +1580,7 @@ function importData(){
         return P&&P.phases&&P.phases.length&&P.phases[0].days&&P.phases[0].days.length});
       p.logs=(p.logs||[]).filter(function(L){return L&&L.entries&&L.entries.length});
       restoreDlg(p,f.name)};
-    fr.readAsText(f)};
-  i.click()}
+    fr.readAsText(f)})}
 
 function restoreDlg(p,fname){
   var sets=0;p.logs.forEach(function(L){L.entries.forEach(function(e){sets+=e.sets.length})});
@@ -1920,10 +1918,21 @@ function ensurePdf(){
   PDFLIB=(window.pdfjsLib&&window.pdfjsLib.getDocument)?window.pdfjsLib:null;
   return PDFLIB}
 
-function pickPdf(opts){
-  var inp=ce('input');inp.type='file';inp.accept='application/pdf,.pdf';
-  inp.onchange=function(){var f=inp.files&&inp.files[0];if(f)readPdf(f,(opts&&opts.homeFor)?opts:null)};
+/* iPhone Safari can throw away a file input that isn't in the page while its picker is open,
+   and then the "file chosen" event never arrives. Keep it in the page (invisible) until used. */
+function pickFile(accept,fn){
+  var old=document.getElementById('filepick');if(old&&old.parentNode)old.parentNode.removeChild(old);
+  var inp=ce('input');inp.type='file';inp.accept=accept;inp.id='filepick';
+  inp.setAttribute('style','position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none');
+  document.body.appendChild(inp);
+  var done=false;
+  function go(){
+    var f=inp.files&&inp.files[0];if(done||!f)return;done=true;
+    setTimeout(function(){if(inp.parentNode)inp.parentNode.removeChild(inp)},0);
+    fn(f)}
+  inp.addEventListener('change',go);inp.addEventListener('input',go);
   inp.click()}
+function pickPdf(opts){pickFile('application/pdf,.pdf',function(f){readPdf(f,(opts&&opts.homeFor)?opts:null)})}
 
 function busyDlg(msg){
   openDlg('<div class="ctitle"><h3>Importing</h3></div>'+
