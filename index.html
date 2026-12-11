@@ -807,15 +807,29 @@ function recommend(it){
 
 /* ---------------- rest timer ---------------- */
 var T={end:0,total:0,iv:null,running:false,ctx:null};
+/* iPhone Safari only lets a page make sound if its audio was started during a tap, and it
+   pauses that audio when the app goes to the background. So any tap (logging a set starts the
+   timer) starts the audio, and it is restarted after an interruption; the beep then just plays. */
+function audioCtx(){
+  if(!T.ctx){var A=window.AudioContext||window.webkitAudioContext;if(!A)return null;T.ctx=new A()}
+  return T.ctx}
+function unlockAudio(){
+  if(!S.settings.sound)return;
+  try{var c=audioCtx();if(!c||(T.woke&&c.state==='running'))return;
+    if(c.resume)c.resume();
+    var s=c.createBufferSource();s.buffer=c.createBuffer(1,1,22050);s.connect(c.destination);s.start(0);   /* a silent blip played in the tap wakes it on every iPhone */
+    T.woke=true}catch(e){}}
+['touchend','pointerup','click','keydown'].forEach(function(ev){document.addEventListener(ev,unlockAudio,true)});
+document.addEventListener('visibilitychange',function(){
+  if(!document.hidden&&T.ctx&&T.ctx.state!=='running')try{T.ctx.resume()}catch(e){}});
 function beep(){
   if(!S.settings.sound)return;
-  try{if(!T.ctx)T.ctx=new (window.AudioContext||window.webkitAudioContext)();
-    var c=T.ctx;if(c.state==='suspended')c.resume();
+  try{var c=audioCtx();if(!c)return;if(c.state!=='running'&&c.resume)c.resume();
     [0,0.22,0.44].forEach(function(off,i){
       var o=c.createOscillator(),g=c.createGain();
       o.type='sine';o.frequency.value=i===2?1046:784;
       g.gain.setValueAtTime(0,c.currentTime+off);
-      g.gain.linearRampToValueAtTime(0.28,c.currentTime+off+0.01);
+      g.gain.linearRampToValueAtTime(0.5,c.currentTime+off+0.01);
       g.gain.exponentialRampToValueAtTime(0.001,c.currentTime+off+0.19);
       o.connect(g);g.connect(c.destination);o.start(c.currentTime+off);o.stop(c.currentTime+off+0.2)})}catch(e){}
 }
